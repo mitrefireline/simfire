@@ -1,0 +1,76 @@
+SimFire v3
+Copyright 2026 Cameron Hilton and the SimFire v3 contributors
+
+This product is a fork and ground-up rewrite of SimFire
+(https://github.com/mitrefireline/simfire),
+Copyright 2023 The MITRE Corporation. All Rights Reserved.
+Approved for Public Release; Distribution Unlimited.
+Public Release Case Number 22-3261.
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The original SimFire was created at The MITRE Corporation as part of the
+MITRE Fireline project by Michael Doyle, Michael Threet, Marissa Dotter,
+Chris Kempis, Alex Tapley, Tim Welsh, Dhanuj Gandikota, Lauren Schambach
+and Aidan Fennelly. MITRE asks that anyone who uses this code in a
+deployment or embeds it in another project email opensource@mitre.org.
+
+Statement of changes (Apache-2.0 section 4(b)): starting 2026-12-09, the
+v3 branch of this fork removed the original Python/pygame implementation
+and replaced it with a new Rust engine, Python bindings, data pipeline,
+reinforcement-learning environments and browser viewer. Every file on the
+v3 branch was added or modified by the fork, except LICENSE and the files
+under assets/icons/ and assets/__init__.py, which are MITRE's originals.
+Those icons (including the MITRE Fireline logo) are kept as part of the
+original work and are not used as this fork's branding. The unmodified
+MITRE code is on the `main` branch and in this repository's git history.
+python/simfire/compat/v2.py ports SimFire v2's public interface onto the
+new engine: it copies v2's class and method names and signatures, the
+BurnStatus and GameStatus enum values, the attribute bounds, the
+str_to_minutes helper, the Gaussian elevation formula, the random fire
+start draw, the CONUS bounds check, the Fuel fields and the
+LandFireLatLongBox point layout (its header lists the source files). tests/data/v2_configs/
+holds copies of v2's example configs, each with a header naming its
+source.
+
+This fork is independent. It is not affiliated with, sponsored by or
+endorsed by The MITRE Corporation. The names "MITRE" and "MITRE Fireline"
+belong to The MITRE Corporation and appear here only to identify where
+this work came from; the license grants no rights to them (section 6).
+
+Third-party material
+--------------------
+* Fuel model parameters (crates/simfire-core/src/fuel_table.rs) and the
+  parity test references (crates/simfire-core/tests/data/) are generated
+  from the USDA Forest Service Missoula Fire Sciences Laboratory `behave`
+  library (https://github.com/firelab/behave), the engine of BehavePlus,
+  a work of the U.S. Government in the public domain.
+* The scenario gallery (web/gallery/) redistributes data derived from the
+  three sources below.
+* Weather data in tests/data/, in replay bundles and in web/gallery/: Open-Meteo.com
+  (https://open-meteo.com/), licensed CC BY 4.0, derived from Copernicus
+  ERA5 and ECMWF IFS data, and (tests/data/open_meteo_hrrr_*.json, and
+  replays run with the optional HRRR weather model) from NOAA NCEP's
+  High-Resolution Rapid Refresh (HRRR), a U.S. Government work.
+  The ERA5-derived weather in tests/data/ and web/gallery/ contains modified
+  Copernicus Climate Change Service information 2026. Open-Meteo's free API
+  is for non-commercial use.
+* Fuels, canopy and terrain: LANDFIRE (U.S. Department of the Interior,
+  Geological Survey, and U.S. Department of Agriculture), public domain.
+* Fire perimeters: National Interagency Fire Center (NIFC) Wildland Fire
+  Interagency Geospatial Services (WFIGS).
+* Active fire detections in tests/data/firms_apple_acres_2025/, and those the
+  optional FIRMS client downloads: NASA's Fire Information for Resource
+  Management System (FIRMS, https://firms.modaps.eosdis.nasa.gov/), part of
+  NASA's Earth Science Data and Information System (ESDIS). Products: the
+  VIIRS 375 m active fire standard-processing sources VIIRS_SNPP_SP,
+  VIIRS_NOAA20_SP and VIIRS_NOAA21_SP (Suomi NPP, NOAA-20, NOAA-21); the
+  client can also request the matching near-real-time (_NRT) sources.
+  Algorithm: Schroeder et al. (2014), Remote Sensing of Environment 143.
+  Suomi NPP product: VIIRS/NPP Active Fires 6-Min L2 Swath 375m V002,
+  doi:10.5067/VIIRS/VNP14IMG.002. NASA data, openly shared without
+  restriction. NASA's LANCE citation, acknowledgements and disclaimer for
+  the near-real-time data:
+  https://earthdata.nasa.gov/earth-observation-data/near-real-time/citation
+  (disclaimer: the #ed-lance-disclaimer section of that page).
+
+ACKNOWLEDGMENTS.md lists the scientific work the models implement.

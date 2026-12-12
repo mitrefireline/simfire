@@ -1,0 +1,98 @@
+# The docs site: https://cameronhilton.github.io/simfire/docs/ (the viewer is at the site root).
+# Build it with tools/build_site.sh, or the docs alone with:
+#   uv run --only-group docs mkdocs build --strict
+# The pages are the Markdown in docs/ plus README.md (home), ACKNOWLEDGMENTS.md, NOTICE and
+# LICENSE, which tools/mkdocs_hooks.py adds; it also points links to other repo files at GitHub.
+site_name: SimFire v3
+site_description: >-
+  Fast wildfire spread simulation on real landscapes: a Rust engine with BehavePlus parity,
+  Python bindings, reinforcement-learning environments and a WebAssembly browser viewer.
+site_url: https://cameronhilton.github.io/simfire/docs/
+site_author: Cameron Hilton
+copyright: >-
+  SimFire v3: Copyright 2026 <a href="https://github.com/cameronhilton">Cameron Hilton</a> and
+  the SimFire v3 contributors. A fork of SimFire, Copyright 2023 The MITRE Corporation, created by
+  Michael Doyle, Michael Threet, Marissa Dotter, Chris Kempis, Alex Tapley, Tim Welsh, Dhanuj
+  Gandikota, Lauren Schambach and Aidan Fennelly (Public Release Case Number 22-3261).
+  Not affiliated with or endorsed by MITRE. Licensed under
+  <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache-2.0</a>.
+strict: true
+validation:
+  links:
+    anchors: warn
+    unrecognized_links: warn
+
+docs_dir: docs
+site_dir: site
+hooks:
+  - tools/mkdocs_hooks.py
+
+theme:
+  name: material
+  custom_dir: tools/mkdocs_overrides
+  # No Google Fonts (or any other third-party request): system fonts only.
+  font: false
+  logo: assets/simfire.svg
+  favicon: assets/simfire.svg
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - toc.follow
+    - search.highlight
+    - content.code.copy
+
+# A plain link, not repo_url: Material's repo widget would call the GitHub API from the page.
+extra:
+  generator: false
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/cameronhilton/simfire
+      name: Source on GitHub
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.inlinehilite
+  - mdx_truly_sane_lists
+
+nav:
+  - Home: index.md
+  - Guides:
+      - Browser viewer: guide/viewer.md
+      - Historical replay: guide/replay.md
+      - GIS outputs and burn probability: guide/outputs.md
+      - Reinforcement learning: guide/rl.md
+      - Migrating from v2 and SimHarness: guide/migrating.md
+  - Design: design.md
+  - Validation: validation.md
+  - Roadmap: roadmap.md
+  - Credits:
+      - Acknowledgments: acknowledgments.md
+      - Notice: notice.md
+      - License: license.md

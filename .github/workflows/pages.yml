@@ -1,39 +1,78 @@
-name: GitHub Pages
+# GitHub Pages: the browser viewer at the site root and the docs under /docs/,
+# https://cameronhilton.github.io/simfire/. tools/build_site.sh builds the same site locally.
+# Needs Settings > Pages > Source: "GitHub Actions". Uses no secrets: the gallery is in web/.
+name: pages
 
 on:
   push:
-    branches:
-      - main
+    branches: [v3]
+    paths:
+      - "web/**"
+      - "assets/**"
+      - "python/**"
+      - "tests/data/**"
+      - "docs/**"
+      - "crates/**"
+      - "Cargo.lock"
+      - "mkdocs.yml"
+      - "README.md"
+      - "ACKNOWLEDGMENTS.md"
+      - "NOTICE"
+      - "LICENSE"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "tools/build_web.sh"
+      - "tools/build_site.sh"
+      - "tools/mkdocs_hooks.py"
+      - "tools/mkdocs_overrides/**"
+      - "tools/web_smoke.py"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+# One deployment at a time; a newer push waits rather than cancelling a deploy in progress.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
 jobs:
-  deploy-pages:
+  build:
     runs-on: ubuntu-latest
-    container:
-      image: python:3.9
-      volumes:
-        - public:/public
     steps:
-      - name: Checkout 🛎️
-        uses: actions/checkout@v1
-
-      - name: Install Prerequisites 🖥️
-        run: |
-          apt update
-          apt install rsync -y
-
-      - name: Build 🛠️
-        run: |
-          python --version
-          curl -sSkL https://install.python-poetry.org | python -
-          export PATH=$PATH:$HOME/.local/bin
-          poetry --version
-          poetry install --only docs
-          poetry run sphinx-build -d docs/build/doctrees docs/source docs/build/html
-          mv docs/build/html public/
-          touch public/.nojekyll
-
-      - name: Deploy 🚀
-        uses: JamesIves/github-pages-deploy-action@v4
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          folder: public
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - name: Build the site (wasm, docs --strict, _site/)
+        run: tools/build_site.sh
+      # The smoke test exports test scenarios with the Python package, so it needs the
+      # extension built, and Playwright's Chromium.
+      - name: Install the package
+        run: uv sync --extra all
+      - name: Install Chromium
+        run: uv run --no-sync --with playwright playwright install --with-deps --only-shell chromium
+      - name: Smoke test the site under /simfire/ (viewer, docs links, no third-party requests)
+        run: uv run --no-sync --with playwright python tools/web_smoke.py --site _site --timeout-scale 4
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/v3'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

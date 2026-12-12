@@ -1,0 +1,16 @@
+[package]
+name = "simfire-core"
+description = "Wildfire spread engine: Rothermel surface fire + minimum-travel-time spread"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+rayon = { version = "1", optional = true }
+
+[features]
+default = ["parallel"]
+parallel = ["dep:rayon"]
+
+[dev-dependencies]

@@ -1,80 +1,61 @@
-[tool.poetry]
-name = "simfire"
-version = "2.0.1"
-description = "Fire simulator built in Python"
-authors = ["Tim Welsh <twelsh@mitre.org>", "Marissa Dotter <mdotter@mitre.org>",
-           "Michael Doyle <mdoyle@mitre.org>", "Dhanuj Gandikota <dgandikota@mitre.org>",
-           "Chris Kempis <ckempis@mitre.org>", "Lauren Schambach <lschambach@mitre.org>",
-           "Alex Tapley <atapley@mitre.org>", "Michael Threet <mthreet@mitre.org>"]
-readme = "README.md"
-include = ["simfire/utils/textures/terrain.jpg", "simfire/utils/assets/fireline_logo.png"]
-
-keywords = ["python", "reinforcement learning", "simulation", "fire"]
-documentation = "https://mitrefireline.github.io/simfire/"
-repository = "https://github.com/mitrefireline/simfire"
-
-[tool.poetry.dependencies]
-python = "~3.9"
-matplotlib = "^3.5.2"
-noise = "^1.2.2"
-numpy = "^1.22.4"
-Pillow = ">=9.1.1,<11.0.0"
-pygame = "^2.1.2"
-PyYAML = "^6.0"
-reportlab = "^3.6.10"
-scikit-image = "^0.19.3"
-svglib = "^1.3.0"
-rich = "^12.5.1"
-wurlitzer = "^3.0.2"
-h5py = "^3.7.0"
-jsonlines = "^3.1.0"
-opencv-python = "^4.7.0.72"
-imagecodecs = "^2023.7.10"
-landfire = "^0.5.0"
-geotiff = "^0.2.10"
-geopandas = "^0.14.4"
-geopy = "^2.4.1"
-
-[tool.poetry.group.coverage.dependencies]
-pytest-cov = "^3.0.0"
-
-[tool.poetry.group.docs.dependencies]
-Sphinx = "^5.0.2"
-sphinx-autoapi = "^1.8.4"
-sphinx-rtd-theme = "^1.0.0"
-myst-parser = "^0.18.0"
-furo = "^2022.6.4.1"
-sphinxext-opengraph = "^0.9.0"
-sphinx-copybutton = "^0.5.2"
-
-[tool.poetry.group.dev.dependencies]
-black = ">=22.3,<25.0"
-certifi = ">=2022.6.15,<2025.0.0"
-flake8 = "^4.0.1"
-isort = "^5.10.1"
-pre-commit = "^2.19.0"
-pytest = "^7.1.2"
-bandit = "^1.7.4"
-types-setuptools = "^65.3.0"
-no-implicit-optional = "^1.0"
-mypy = "0.991"
-
-[tool.black]
-line-length = 90
-target-version = ['py39']
-
-[tool.mypy]
-ignore_missing_imports = true
-allow_redefinition = true
-exclude = [
-    '/_tests/',
-    '^generate_cfd_wind_layer\.py$',
-    'tests/'
-]
-
-[tool.bandit]
-skips = ["B101", "B311"]
-
 [build-system]
-requires = ["poetry-core>=1.0.0"]
-build-backend = "poetry.core.masonry.api"
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "simfire"
+description = "Fast wildfire spread simulation (Rothermel + minimum travel time) with real-world data and RL environments"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dynamic = ["version"]
+authors = [{ name = "SimFire contributors" }]
+keywords = ["wildfire", "simulation", "rothermel", "reinforcement-learning", "landfire"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering :: GIS",
+]
+dependencies = ["numpy>=2.0"]
+
+[project.optional-dependencies]
+# pyshp reads the BurnMD shapefiles (simfire.data.burnmd).
+data = ["rasterio>=1.4", "pyproj>=3.7", "httpx>=0.28", "pyshp>=2.3"]
+viz = ["matplotlib>=3.9", "pillow>=11"]
+rl = ["gymnasium>=1.0", "pettingzoo>=1.24", "scipy>=1.14"]
+# PyYAML reads SimFire v2 YAML configs (simfire.compat.v2).
+compat = ["pyyaml>=6"]
+# PPO training (simfire.rl.ppo); not in "all" because torch is large.
+train = ["simfire[rl]", "torch>=2.5", "tensorboard>=2.18"]
+all = ["simfire[data,viz,rl,compat]"]
+
+[project.scripts]
+simfire = "simfire.cli:main"
+
+[project.urls]
+Repository = "https://github.com/cameronhilton/simfire"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8", "maturin>=1.9,<2"]
+# The docs site (mkdocs.yml); tools/build_site.sh runs it with `uv run --only-group docs`.
+docs = ["mkdocs>=1.6,<2", "mkdocs-material>=9.5", "mdx-truly-sane-lists>=1.3"]
+
+[tool.maturin]
+manifest-path = "crates/simfire-py/Cargo.toml"
+python-source = "python"
+module-name = "simfire._core"
+features = ["pyo3/extension-module"]
+# Test-only reference data (BehavePlus and WindNinja parity tables, the moisture pin) stays
+# out of the sdist; the Rust tests run from a git checkout.
+exclude = [{ path = "crates/*/tests/data/**", format = "sdist" }]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "NPY"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["network: hits external services (deselect with -m 'not network')"]

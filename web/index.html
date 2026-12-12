@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SimFire</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  </head>
+  <body>
+    <header>
+      <h1>SimFire</h1>
+      <select id="scenario" aria-label="Scenario"></select>
+      <div class="stats" aria-live="polite">
+        <span id="stat-date-wrap" hidden><b id="stat-date"></b></span>
+        <span><b id="stat-time">0:00</b> <span id="stat-time-label">elapsed</span></span>
+        <span id="stat-clock-wrap" hidden><b id="stat-clock">13:00</b> local</span>
+        <span><b id="stat-area">0</b> ha</span>
+        <span><b id="stat-spots">0</b> spot fires</span>
+        <span><b id="stat-crown">0</b> crown fire</span>
+        <span id="stat-compare" hidden title="Compared with the snapshot run without the actions taken since"><b id="stat-saved">0</b> ha saved, <b id="stat-extra">0</b> ha more</span>
+        <span id="stat-out" hidden>out</span>
+      </div>
+      <nav class="site-links" aria-label="Site">
+        <!-- docs/ is the docs site next to this page (tools/build_site.sh); not in plain web/. -->
+        <a href="docs/" title="Guides, design, validation and roadmap">Docs</a>
+        <a href="https://github.com/cameronhilton/simfire" target="_blank" rel="noopener" title="Source code on GitHub">Source</a>
+      </nav>
+      <button id="about-open" title="Credits, data sources, license and limitations">About</button>
+    </header>
+
+    <main>
+      <aside>
+        <p class="hint" id="scenario-about" hidden></p>
+        <section id="replay-panel" hidden>
+          <h2>Historical replay</h2>
+          <label class="check" title="Ignite at the observed origin and time, run on the hourly weather recorded then, and compare with the mapped perimeters">
+            <input id="replay-mode" type="checkbox" checked /> Replay the observed fire
+          </label>
+          <p class="hint" id="replay-info"></p>
+          <div class="row">
+            <button id="replay-next" title="Run to the next mapped perimeter (n)">Next perimeter</button>
+            <button id="replay-restart" title="Back to ignition (r)">Restart</button>
+          </div>
+          <label class="check" title="Cells inside the observed perimeter the simulation has not burned (missed), and cells the simulation burned outside it (false alarm)">
+            <input id="replay-errors" type="checkbox" checked /> Shade misses and false alarms
+          </label>
+          <table id="replay-table">
+            <thead>
+              <tr><th title="When the perimeter was mapped">Mapped (UTC)</th><th title="Hours since ignition">h</th><th title="Observed area on the grid, ha">Obs</th><th title="Simulated burned area at that time, ha">Sim</th><th title="Sørensen-Dice overlap of the simulated burned area and the observed perimeter (1 = perfect, 0 = none)">Dice</th><th title="Dice from simfire replay (native engine, export settings) for reference">Ref</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <p class="hint" id="replay-live"></p>
+        </section>
+
+        <section>
+          <h2>Time</h2>
+          <div class="row">
+            <button id="play" class="primary" title="Play / pause (space)">Play</button>
+            <button id="step" title="Advance one hour">+1 h</button>
+            <button id="reset" title="Clear the fire and lines (r)">Reset</button>
+          </div>
+          <label>Speed
+            <select id="speed">
+              <option value="5">5 min / s</option>
+              <option value="15">15 min / s</option>
+              <option value="30" selected>30 min / s</option>
+              <option value="60">1 h / s</option>
+              <option value="180">3 h / s</option>
+            </select>
+          </label>
+          <label title="Show the map as it was at an earlier time, from the arrival times (a view: the run stays where it is). Drag to the right end, or play, to go back to now.">View time <output id="scrub-out">now</output>
+            <input id="scrub" type="range" min="0" max="1000" value="1000" />
+          </label>
+          <div class="row">
+            <button id="snapshot" title="Save this moment (s)">Snapshot</button>
+            <button id="restore" title="Return to the snapshot (b)" disabled>Restore</button>
+          </div>
+          <label class="check" title="Run the snapshot forward without the lines and ignitions added since, under the same weather, and shade the difference (c)">
+            <input id="compare" type="checkbox" disabled /> Compare with no action since snapshot
+          </label>
+        </section>
+
+        <section>
+          <h2>Tools</h2>
+          <div class="tools" role="radiogroup">
+            <button data-tool="ignite" class="active" title="Click to ignite (1)">Ignite</button>
+            <button data-tool="dozer" title="Drag a dozer line, 4 m (2)">Dozer</button>
+            <button data-tool="handline" title="Drag a hand line, 1 m (3)">Hand line</button>
+            <button data-tool="wetline" title="Drag a wet line (4)">Wet line</button>
+            <button data-tool="retardant" title="Drag a 3-cell retardant drop (5)">Retardant</button>
+          </div>
+          <p class="hint" id="tools-hint">Scroll to zoom, right-drag or shift-drag to pan.</p>
+        </section>
+
+        <section>
+          <h2>Weather</h2>
+          <div class="wind">
+            <canvas id="compass" width="112" height="112" aria-label="Wind direction"></canvas>
+            <div>
+              <label>Wind <output id="wind-out">15 mph</output>
+                <input id="wind" type="range" min="0" max="50" value="15" />
+              </label>
+              <label>From <output id="dir-out">270°</output>
+                <input id="dir" type="range" min="0" max="359" value="270" />
+              </label>
+            </div>
+          </div>
+          <label>Fuel moisture
+            <select id="moisture">
+              <option>very dry</option>
+              <option selected>dry</option>
+              <option>moderate</option>
+              <option>wet</option>
+            </select>
+          </label>
+          <label><span id="temp-label">Air temperature</span> <output id="temp-out">25 °C</output>
+            <input id="temp" type="range" min="0" max="45" value="25" />
+          </label>
+          <label><span id="rh-label">Humidity</span> <output id="rh-out">20%</output>
+            <input id="rh" type="range" min="3" max="90" value="20" />
+          </label>
+          <label class="check" title="Temperature peaks at 15:00 and bottoms out at 06:00, 16 °C cooler; humidity rises by up to 40 points overnight">
+            <input id="diurnal" type="checkbox" /> Daily cycle (sliders set the afternoon)
+          </label>
+          <label>Foliar moisture <output id="foliar-out">100%</output>
+            <input id="foliar" type="range" min="70" max="140" value="100" />
+          </label>
+        </section>
+
+        <section>
+          <h2>Map</h2>
+          <label>Layer
+            <select id="layer">
+              <option value="0" selected>Fuel and terrain</option>
+              <option value="1">Elevation</option>
+              <option value="2">Slope</option>
+              <option value="3">Canopy cover</option>
+              <option value="4">Spread rate (now)</option>
+              <option value="5">1-h fuel moisture (now)</option>
+            </select>
+          </label>
+          <label>Arrival contours
+            <select id="contours">
+              <option value="0" selected>off</option>
+              <option value="30">every 30 min</option>
+              <option value="60">every hour</option>
+              <option value="180">every 3 hours</option>
+            </select>
+          </label>
+          <label class="check" title="Drape the map over the terrain (t)">
+            <input id="view3d" type="checkbox" /> 3D terrain
+          </label>
+          <label id="exag-row" hidden>Vertical exaggeration <output id="exag-out">1.5×</output>
+            <input id="exag" type="range" min="1" max="3" step="0.1" value="1.5" />
+          </label>
+        </section>
+
+        <section>
+          <h2>Model <small>(applies on reset)</small></h2>
+          <label class="check"><input id="spotting" type="checkbox" checked /> Ember spotting</label>
+          <label class="check"><input id="crown" type="checkbox" checked /> Crown fire</label>
+          <label class="check"><input id="accel" type="checkbox" checked /> Fire acceleration</label>
+          <label class="check" title="Dead fuels dry and wet with temperature, humidity, sun, slope, aspect and canopy shade. The fuel moisture preset sets the 10-h, 100-h and live fuels.">
+            <input id="moisture-model" type="checkbox" /> Fuel moisture model
+          </label>
+          <div class="row">
+            <label>Start
+              <select id="start-hour"></select>
+            </label>
+            <label>Month
+              <select id="month">
+                <option value="15">Jan</option><option value="46">Feb</option>
+                <option value="74">Mar</option><option value="105">Apr</option>
+                <option value="135">May</option><option value="166">Jun</option>
+                <option value="196" selected>Jul</option><option value="227">Aug</option>
+                <option value="258">Sep</option><option value="288">Oct</option>
+                <option value="319">Nov</option><option value="349">Dec</option>
+              </select>
+            </label>
+          </div>
+          <label>Seed <input id="seed" type="number" min="0" value="0" /></label>
+        </section>
+
+        <section>
+          <h2>Share</h2>
+          <div class="row">
+            <button id="copy-link" title="Copy a link that rebuilds this run: scenario, weather, model options, seed and every ignition, line and weather change with its time">Copy link</button>
+            <button id="geojson" title="Download the burned area at the time shown as GeoJSON (needs a georeferenced scenario)">GeoJSON</button>
+          </div>
+        </section>
+      </aside>
+
+      <div id="view">
+        <canvas id="map"></canvas>
+        <canvas id="map3d" hidden></canvas>
+        <div id="hover" hidden></div>
+        <div id="mapinfo" hidden>
+          <div id="north">
+            <svg id="north-arrow" viewBox="-10 -14 20 28" width="20" height="28" aria-hidden="true">
+              <path d="M0 -13 L7 9 L0 4 Z" fill="#e6e3dc" />
+              <path d="M0 -13 L-7 9 L0 4 Z" fill="#8f8c86" />
+            </svg>
+            <span id="north-label">N</span>
+          </div>
+          <div id="scalebar"><i id="scalebar-bar"></i><span id="scalebar-label"></span></div>
+        </div>
+        <div id="info3d" hidden>
+          <div id="compass3d">
+            <svg id="compass3d-arrow" viewBox="-10 -14 20 28" width="20" height="28" aria-hidden="true">
+              <path d="M0 -13 L7 9 L0 4 Z" fill="#e6e3dc" />
+              <path d="M0 -13 L-7 9 L0 4 Z" fill="#8f8c86" />
+            </svg>
+            <span id="compass3d-label">N</span>
+          </div>
+          <button id="reset-view" title="Back to the starting 3D view (0 or Home)">Reset view</button>
+        </div>
+        <div id="ramp" hidden>
+          <span id="ramp-title"></span>
+          <i></i>
+          <span><span id="ramp-lo"></span><span id="ramp-hi"></span></span>
+        </div>
+        <div id="legend">
+          <span><i style="background: #ffd65a"></i>Flaming front</span>
+          <span><i style="background: #2c2624"></i>Burned</span>
+          <span><i style="background: #141110"></i>Crowned</span>
+          <span><i style="background: #fff"></i>Dozer</span>
+          <span><i style="background: #ffeca0"></i>Hand line</span>
+          <span><i style="background: #46a0ff"></i>Wet line</span>
+          <span><i style="background: #dc2878"></i>Retardant</span>
+          <span id="legend-replay" hidden>
+            <span><i style="background: #28dcff"></i>Observed perimeter</span>
+            <span id="legend-errors"><span><i style="background: #2f7fd0"></i>Missed (observed only)</span>
+            <span><i style="background: #c070ff"></i>False alarm (simulated only)</span></span>
+          </span>
+          <span id="legend-compare" hidden>
+            <span><i style="background: #3cdc8c"></i>Saved by actions</span>
+            <span><i style="background: #eb3cc8"></i>Burned only with actions</span>
+          </span>
+        </div>
+        <div id="busy" hidden></div>
+        <div id="error" hidden></div>
+      </div>
+    </main>
+
+    <footer id="credits">
+      Fork of <a href="https://github.com/mitrefireline/simfire" target="_blank" rel="noopener">MITRE SimFire</a>
+      · not affiliated with MITRE · Data: LANDFIRE, NIFC, Open-Meteo ·
+      <button id="about-footer" class="link">About</button>
+    </footer>
+
+    <dialog id="about" aria-labelledby="about-title">
+      <form method="dialog" class="about-close"><button aria-label="Close">Close</button></form>
+      <h2 id="about-title">About SimFire v3</h2>
+      <p>
+        SimFire v3 is an independent fork and ground-up rewrite of
+        <a href="https://github.com/mitrefireline/simfire" target="_blank" rel="noopener">SimFire</a>, which was
+        created at The MITRE Corporation as part of the
+        <a href="https://github.com/mitrefireline" target="_blank" rel="noopener">MITRE Fireline</a> project by
+        Michael Doyle, Michael Threet, Marissa Dotter, Chris Kempis, Alex Tapley, Tim Welsh,
+        Dhanuj Gandikota, Lauren Schambach and Aidan Fennelly. This fork is independent. It is not
+        affiliated with, sponsored by or endorsed by The MITRE Corporation.
+      </p>
+      <p class="legal">
+        SimFire: Copyright 2023 The MITRE Corporation. All Rights Reserved.
+        Approved for Public Release; Distribution Unlimited. Public Release Case Number 22-3261.
+        Licensed under the Apache License, Version 2.0. SimFire v3: Copyright 2026 Cameron Hilton
+        and the SimFire v3 contributors, Apache-2.0.
+      </p>
+      <h3>Physics</h3>
+      <p>
+        The surface fire, crown fire and spotting models are ports of the public-domain USFS Missoula
+        Fire Sciences Laboratory <a href="https://github.com/firelab/behave" target="_blank" rel="noopener">behave</a>
+        library (the BehavePlus engine), which also generates the fuel table. The fire science behind
+        them is cited in
+        <a href="https://github.com/cameronhilton/simfire/blob/v3/ACKNOWLEDGMENTS.md" target="_blank" rel="noopener">ACKNOWLEDGMENTS.md</a>.
+      </p>
+      <h3>Data</h3>
+      <ul>
+        <li>Fuels, canopy and terrain: <a href="https://landfire.gov/" target="_blank" rel="noopener">LANDFIRE</a>
+          (U.S. Department of the Interior and USDA Forest Service).</li>
+        <li>Fire perimeters (replay mode): National Interagency Fire Center (NIFC)
+          <a href="https://data-nifc.opendata.arcgis.com/" target="_blank" rel="noopener">WFIGS</a>.</li>
+        <li id="weather-credit">Historical weather (replay mode):
+          <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>
+          (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>),
+          <!-- One of these shows, by the loaded replay's weather model (app.js, weatherCredit). -->
+          <span data-weather-credit="all">from Copernicus ERA5 and ECMWF IFS (the default) and, for
+            replays run with the optional HRRR weather model, from NOAA NCEP's High-Resolution Rapid
+            Refresh (HRRR), a U.S. Government work
+            (<a href="https://www.weather.gov/disclaimer" target="_blank" rel="noopener">NOAA disclaimer</a>),
+            served through Open-Meteo's Historical Forecast API.</span>
+          <span data-weather-credit="era5" hidden>from Copernicus ERA5 and ECMWF IFS.</span>
+          <span data-weather-credit="hrrr" hidden>from NOAA NCEP's High-Resolution Rapid Refresh
+            (HRRR, 3 km), a U.S. Government work
+            (<a href="https://www.weather.gov/disclaimer" target="_blank" rel="noopener">NOAA disclaimer</a>),
+            served through Open-Meteo's Historical Forecast API.</span></li>
+      </ul>
+      <h3>Limitations</h3>
+      <p class="disclaimer">
+        A research and education tool, not an operational fire forecast. Do not use it for decisions
+        that affect life or property. Replays model no historical suppression: real
+        fires were fought, and the replayed ones are not.
+      </p>
+      <p>
+        <a href="docs/">Documentation</a> ·
+        <a href="https://github.com/cameronhilton/simfire#credits-and-license" target="_blank" rel="noopener">Source and credits</a> ·
+        <a href="https://github.com/cameronhilton/simfire/blob/v3/LICENSE" target="_blank" rel="noopener">LICENSE</a> ·
+        <a href="https://github.com/cameronhilton/simfire/blob/v3/NOTICE" target="_blank" rel="noopener">NOTICE</a>
+      </p>
+    </dialog>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

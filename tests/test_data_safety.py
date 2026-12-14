@@ -54,7 +54,9 @@ def test_landfire_polling_survives_bad_responses_and_streams(tmp_path, monkeypat
             httpx.Response(200, text="<html>maintenance</html>"),
             "drop",
             httpx.Response(200, json={"status": "Executing"}),
-            httpx.Response(200, json={"status": "Succeeded", "outputFile": "https://dl/x.zip"}),
+            httpx.Response(
+                200, json={"status": "Succeeded", "outputFile": "https://lfps.usgs.gov/dl/x.zip"}
+            ),
         ]
     )
     seen = []
@@ -75,9 +77,78 @@ def test_landfire_polling_survives_bad_responses_and_streams(tmp_path, monkeypat
     monkeypatch.setattr(landfire.time, "sleep", lambda s: None)
     tif = landfire.fetch((-120, 35, -119.9, 35.1), email="x", cache_dir=tmp_path)
     assert tif.read_bytes() == payload
-    assert seen.count("/api/job/status") == 5 and seen[-1] == "/x.zip"
+    assert seen.count("/api/job/status") == 5 and seen[-1] == "/dl/x.zip"
     assert json.loads((tif.parent / "request.json").read_text())["job_id"] == "J1"
     assert sorted(p.name for p in tif.parent.iterdir()) == ["landfire.tif", "request.json"]
+
+
+def _landfire_job(monkeypatch, output, *, submit=None, download=None):
+    """Mock LFPS: submit (or ``submit``'s response), one Succeeded status pointing at
+    ``output``, then ``download`` (or a small zip) for any other URL. Returns the requests."""
+    import httpx
+
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path.endswith("/job/submit"):
+            return submit or httpx.Response(200, json={"jobId": "J3"})
+        if request.url.path.endswith("/job/status"):
+            return httpx.Response(200, json={"status": "Succeeded", "outputFile": output})
+        return download or httpx.Response(200, content=_zip_with_tif(b"II*\x00"))
+
+    client = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)
+    monkeypatch.setattr(landfire, "_client", lambda timeout=60.0: client)
+    monkeypatch.setattr(landfire.time, "sleep", lambda s: None)
+    return seen
+
+
+def test_landfire_downloads_only_https_usgs_output(tmp_path, monkeypatch):
+    bbox = (-120, 35, -119.9, 35.1)
+    for bad in (
+        "http://lfps.usgs.gov/x.zip",
+        "https://evil.example/x.zip",
+        "https://usgs.gov.evil.example/x.zip",
+        "file:///etc/passwd",
+    ):
+        seen = _landfire_job(monkeypatch, bad)
+        with pytest.raises(landfire.LandfireError, match="not downloading"):
+            landfire.fetch(bbox, email="x", cache_dir=tmp_path)
+        assert all("evil" not in str(r.url) and r.url.scheme == "https" for r in seen)
+    _landfire_job(monkeypatch, "https://edcintl.cr.usgs.gov/x.zip")
+    assert landfire.fetch(bbox, email="x", cache_dir=tmp_path).exists()
+
+
+def test_landfire_download_checks_every_redirect(tmp_path, monkeypatch):
+    import httpx
+
+    bounce = httpx.Response(302, headers={"location": "http://169.254.169.254/latest"})
+    seen = _landfire_job(monkeypatch, "https://lfps.usgs.gov/x.zip", download=bounce)
+    with pytest.raises(landfire.LandfireError, match="not downloading"):
+        landfire.fetch((-120, 35, -119.9, 35.1), email="x", cache_dir=tmp_path)
+    assert all(r.url.host == "lfps.usgs.gov" for r in seen)
+
+
+def test_landfire_submit_does_not_follow_redirects(tmp_path, monkeypatch):
+    import httpx
+
+    moved = httpx.Response(307, headers={"location": "http://elsewhere.example/submit"})
+    seen = _landfire_job(monkeypatch, "https://lfps.usgs.gov/x.zip", submit=moved)
+    with pytest.raises(landfire.LandfireError, match="redirected"):
+        landfire.fetch((-120, 35, -119.9, 35.1), email="me", cache_dir=tmp_path)
+    # The email went to LFPS once and nowhere else.
+    assert [str(r.url.host) for r in seen] == ["lfps.usgs.gov"]
+
+
+def test_landfire_download_is_capped(tmp_path, monkeypatch):
+    import httpx
+
+    monkeypatch.setattr(landfire, "MAX_DOWNLOAD_BYTES", 1000)
+    big = httpx.Response(200, content=b"x" * 5000)
+    _landfire_job(monkeypatch, "https://lfps.usgs.gov/x.zip", download=big)
+    with pytest.raises(landfire.LandfireError, match="limit|stopped"):
+        landfire.fetch((-120, 35, -119.9, 35.1), email="x", cache_dir=tmp_path)
+    assert not list(tmp_path.rglob("*.tif"))
 
 
 def test_landfire_gives_up_after_repeated_bad_responses(tmp_path, monkeypatch):
@@ -152,3 +223,13 @@ def test_default_suite_is_offline():
 
     with pytest.raises(NetworkBlocked):
         httpx.get("https://example.invalid/", timeout=1)
+
+
+def test_default_suite_ignores_proxy_settings():
+    # A proxy on loopback passes the socket guard and would make the request for the test,
+    # so the guard clears the proxy variables (run the suite with HTTPS_PROXY set to see).
+    import os
+
+    from conftest import PROXY_VARIABLES
+
+    assert not any(v in os.environ for v in PROXY_VARIABLES)

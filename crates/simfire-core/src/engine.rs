@@ -122,7 +122,9 @@ const NB_URBAN: u8 = 91;
 pub struct Weather {
     /// 20-ft (6.1 m) open wind speed, m/s.
     pub wind_speed: f64,
-    /// Meteorological direction the wind blows *from*, degrees clockwise from north.
+    /// Meteorological direction the wind blows *from*, degrees clockwise from grid north
+    /// (the landscape's up direction; Python's `Scenario.grid_wind_from` converts from true
+    /// north).
     pub wind_from: f64,
     pub moisture: Moisture,
     /// Air temperature, °C (drives firebrand ignition probability and, with the moisture

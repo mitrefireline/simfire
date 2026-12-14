@@ -125,3 +125,34 @@ fn calm_air_launches_no_embers() {
     assert!(sim.burned_cells() > 10);
     assert_eq!(sim.embers_launched(), 0);
 }
+
+/// A hot crown fire under a low canopy in light wind makes the flame-height equation's
+/// exp(con) bracket overflow (con > 709), which left behave's bisection looping forever.
+/// The distance must come back, finite and non-negative; an infinite intensity gives 0.
+#[test]
+fn active_crown_spotting_terminates_when_the_bracket_overflows() {
+    use simfire_core::spotting::active_crown_max_spot_distance;
+    use std::sync::mpsc;
+    use std::time::Duration;
+    let cases = [
+        (0.2, 5_000.0, 0.03), // con ≈ 3.6e4
+        (1.0, 1.0e5, 0.05),   // con ≈ 1.1e5
+        (0.5, 2.0e4, 0.1),    // con ≈ 2.4e3
+        (10.0, f64::INFINITY, 5.0),
+    ];
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let d: Vec<f64> = cases
+            .iter()
+            .map(|&(h, i, w)| active_crown_max_spot_distance(h, i, w))
+            .collect();
+        tx.send(d).unwrap();
+    });
+    let d = rx
+        .recv_timeout(Duration::from_secs(30))
+        .expect("active_crown_max_spot_distance did not return within 30 s");
+    for (k, v) in d.iter().enumerate() {
+        assert!(v.is_finite() && *v >= 0.0, "case {k}: {v}");
+    }
+    assert_eq!(d[3], 0.0);
+}

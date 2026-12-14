@@ -24,6 +24,7 @@ fn matches_behave_reference() {
     let csv = include_str!("data/behave_reference.csv");
     let (mut checked, mut limit_on, mut limited) = (0, 0, 0);
     let mut failures = Vec::new();
+    let mut max_heading_err = 0.0f64;
     for line in csv.lines().skip(1) {
         let v: Vec<f64> = line.split(',').map(|s| s.parse().unwrap()).collect();
         let [
@@ -71,7 +72,15 @@ fn matches_behave_reference() {
         if ros > 1e-6 {
             ok &= close(s.length_to_width, lw, 1e-6);
             let dh = (s.heading.to_degrees() - heading).rem_euclid(360.0);
-            ok &= dh.min(360.0 - dh) < 0.51; // behave snaps |azimuth| < 0.5 deg to 0
+            let dh = dh.min(360.0 - dh);
+            // behave snaps a head-fire azimuth within 0.5 deg of 0 to exactly 0, so a 0 in
+            // the reference allows that much. Elsewhere the reference prints 4 decimals.
+            if heading == 0.0 {
+                ok &= dh < 0.5 + 1e-9;
+            } else {
+                max_heading_err = max_heading_err.max(dh);
+                ok &= dh < 1e-3;
+            }
         }
         if !ok {
             failures.push(format!(
@@ -84,6 +93,7 @@ fn matches_behave_reference() {
         }
         checked += 1;
     }
+    println!("max heading error away from behave's snap: {max_heading_err:.2e} deg");
     assert_eq!(checked, 12_720 + 19_080);
     assert_eq!(limit_on, 19_080);
     // The limit-on cases must exercise the cap, not just pass through it.

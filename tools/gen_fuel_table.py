@@ -7,6 +7,8 @@ models are emitted.
 Usage: python tools/gen_fuel_table.py path/to/fuelModels.cpp > crates/simfire-core/src/fuel_table.rs
 """
 
+import ast
+import operator
 import re
 import sys
 from pathlib import Path
@@ -22,8 +24,38 @@ STANDARD = (
     | set(range(201, 205))
 )
 
+#: behave writes loads as "<tons/acre> * f"; f converts to lb/ft^2.
+NAMES = {"f": 2000.0 / 43560.0}
+OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+}
+
+
+def arithmetic(text: str) -> float:
+    """Evaluate a fuel table entry: numbers, the name ``f``, + - * / and unary minus.
+    Anything else is refused (the source is downloaded, so no ``eval``)."""
+
+    def ev(node: ast.AST) -> float:
+        if isinstance(node, ast.Expression):
+            return ev(node.body)
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return float(node.value)
+        if isinstance(node, ast.Name) and node.id in NAMES:
+            return NAMES[node.id]
+        if isinstance(node, ast.BinOp) and type(node.op) in OPS:
+            return OPS[type(node.op)](ev(node.left), ev(node.right))
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            v = ev(node.operand)
+            return -v if isinstance(node.op, ast.USub) else v
+        raise ValueError(f"unexpected expression in the fuel table: {text!r}")
+
+    return ev(ast.parse(text, mode="eval"))
+
+
 src = Path(sys.argv[1]).read_text()
-env = {"f": 2000.0 / 43560.0}
 rows = []
 for m in re.finditer(r"setFuelModelRecord\((.*?)\);", src, re.S):
     args = [a.strip() for a in re.split(r",(?=(?:[^\"]*\"[^\"]*\")*[^\"]*$)", m.group(1))]
@@ -34,7 +66,7 @@ for m in re.finditer(r"setFuelModelRecord\((.*?)\);", src, re.S):
     if num not in STANDARD:
         continue
     code, name = args[1].strip('"'), args[2].strip('"')
-    vals = [float(eval(a, {}, env)) for a in args[3:15]]
+    vals = [arithmetic(a) for a in args[3:15]]
     dynamic = args[15] == "true"
     rows.append((num, code, name, vals, dynamic))
 

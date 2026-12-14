@@ -5,16 +5,24 @@ WindNinja's 20-ft wind (u, v in m/s) at every cell. ``tests/windninja_parity.rs`
 ``simfire_core::wind`` against them. The files are generated: never edit them by hand.
 
 Each case is a DEM, a domain-average wind and a latitude. WindNinja runs its
-mass-conserving solver (``initialization_method domainAverageInitialization``, vegetation
-grass, no diurnal or stability terms) with the mesh resolution equal to the DEM cell size,
-so its mesh nodes sit on the DEM cells and the two solvers see the same terrain. The
-``*_mesh120`` cases use a 120 m mesh on the 30 m DEM (replay's default ``--wind-mesh``);
-their u and v are WindNinja's output on that mesh, with ``mesh_*`` header keys.
+mass-conserving solver (``initialization_method domainAverageInitialization``, no diurnal or
+stability terms) with the mesh resolution equal to the DEM cell size, so its mesh nodes sit
+on the DEM cells and the two solvers see the same terrain. Vegetation is grass and both
+heights are 20 ft unless a case sets ``vegetation``, ``input_height`` or ``output_height``
+(meters; the case file records all three). The ``*_mesh120`` cases use a 120 m mesh on the
+30 m DEM (replay's default ``--wind-mesh``); their u and v are WindNinja's output on that
+mesh, with ``mesh_*`` header keys.
+
+Values are written at full float32 precision (the DEM goes to WindNinja as float32 and its
+output is float32), so the files reproduce WindNinja's input and output exactly and the
+parity test's residual is the solvers' own.
 
 DEMs are written as GeoTIFFs in UTM zone 11N (EPSG:32611), centered on the zone's central
 meridian at the case's latitude, so grid north is true north at the center and WindNinja
-applies no direction correction. The real cases are crops of cached LANDFIRE elevation
-(Albers grid) relabeled into that frame: the terrain shape is real, the coordinates are not.
+applies no direction correction. The real cases are crops of LANDFIRE elevation (Albers
+grid) relabeled into that frame: the terrain shape is real, the coordinates are not. A crop
+whose LANDFIRE clip is not cached (the Chelan Hills clip comes from a ``simfire replay --set
+fit`` run) is read back from its existing case file, so every case regenerates from the repo.
 
 Usage (Docker image built from ``Dockerfile`` here; see README.md)::
 
@@ -87,8 +95,35 @@ def landfire_crop(path: Path, size: int) -> np.ndarray:
     return elev[r : r + size, c : c + size]
 
 
+def float32_text(x: float) -> str:
+    """The shortest decimal that reads back as the same float32."""
+    return np.format_float_positional(np.float32(x), unique=True, trim="-")
+
+
+def case_file_dem(name: str) -> np.ndarray:
+    """The elevation grid stored in an existing case file."""
+    lines = [ln for ln in (OUT / f"{name}.txt").read_text().splitlines() if ln[:1] != "#"]
+    head = dict(ln.split(" ", 1) for ln in lines[: lines.index("elevation")])
+    ny = int(head["ny"])
+    start = lines.index("elevation") + 1
+    return np.array(
+        [[float(x) for x in row.split()] for row in lines[start : start + ny]], np.float64
+    )
+
+
+def crop(name: str, clip: Path, size: int) -> np.ndarray:
+    """The LANDFIRE crop for case ``name``: from ``clip`` when it exists, else from the
+    case file a previous run wrote (float32 exact, so the DEM is the same)."""
+    if clip.exists():
+        return landfire_crop(clip, size)
+    print(f"{name}: {clip} not cached; reusing the DEM in {name}.txt")
+    return case_file_dem(name)
+
+
 def cases() -> list[dict]:
     cache = Path.home() / ".cache/simfire/landfire"
+    post = ROOT / "tests/data/replay_post_2024/landfire.tif"
+    chelan = cache / "10a8ff7fefb5238a/landfire.tif"
     return [
         dict(name="gaussian_hill", dem=gaussian_hill(), lat=37.0, speed=10.0, frm=270.0),
         dict(name="gaussian_hill_light", dem=gaussian_hill(), lat=37.0, speed=2.0, frm=0.0),
@@ -96,7 +131,7 @@ def cases() -> list[dict]:
         # Post Fire 2024 (Gorman, CA): the replay fixture's LANDFIRE clip.
         dict(
             name="post_2024",
-            dem=landfire_crop(ROOT / "tests/data/replay_post_2024/landfire.tif", 96),
+            dem=crop("post_2024", post, 96),
             lat=34.73,
             speed=8.0,
             frm=315.0,
@@ -104,7 +139,7 @@ def cases() -> list[dict]:
         # Steep slopes above Lake Chelan, WA (the fit set's Chelan Hills 2026 frame).
         dict(
             name="chelan_hills",
-            dem=landfire_crop(cache / "10a8ff7fefb5238a/landfire.tif", 96),
+            dem=crop("chelan_hills", chelan, 96),
             lat=47.83,
             speed=5.0,
             frm=200.0,
@@ -121,13 +156,66 @@ def cases() -> list[dict]:
         ),
         dict(
             name="post_2024_mesh120",
-            dem=landfire_crop(ROOT / "tests/data/replay_post_2024/landfire.tif", 96),
+            dem=crop("post_2024_mesh120", post, 96),
             lat=34.73,
             speed=8.0,
             frm=315.0,
             mesh=120.0,
         ),
+        # Steeper real terrain on the coarse mesh.
+        dict(
+            name="chelan_hills_mesh120",
+            dem=crop("chelan_hills_mesh120", chelan, 96),
+            lat=47.83,
+            speed=5.0,
+            frm=200.0,
+            mesh=120.0,
+        ),
+        # Rougher vegetation: the roughness height and displacement enter the profile, the
+        # domain top and the output height.
+        dict(name="ridge_brush", dem=ridge(), lat=40.0, speed=6.0, frm=240.0, veg="brush"),
+        # Trees, with a 10 m input wind and a 20-ft output: input and output heights differ.
+        dict(
+            name="gaussian_hill_trees_10m",
+            dem=gaussian_hill(),
+            lat=37.0,
+            speed=8.0,
+            frm=300.0,
+            veg="trees",
+            input_height=10.0,
+        ),
+        # A light 10 m wind far north: the boundary layer (0.2 u*/f) sits inside the domain,
+        # so the latitude and the input height's part in u* move the field.
+        dict(
+            name="ridge_light_62n",
+            dem=ridge(),
+            lat=62.0,
+            speed=1.5,
+            frm=20.0,
+            input_height=10.0,
+        ),
+        # A 10 m output under a 20-ft input, on grass.
+        dict(
+            name="ridge_output_10m",
+            dem=ridge(),
+            lat=40.0,
+            speed=6.0,
+            frm=240.0,
+            output_height=10.0,
+        ),
     ]
+
+
+def vegetation(case: dict) -> str:
+    return case.get("veg", "grass")
+
+
+def input_height(case: dict) -> float:
+    return case.get("input_height", HEIGHT_20FT)
+
+
+def output_height(case: dict) -> float:
+    return case.get("output_height", HEIGHT_20FT)
 
 
 def write_dem(path: Path, dem: np.ndarray, lat: float) -> None:
@@ -162,9 +250,9 @@ def run_windninja(image: str, work: Path, case: dict) -> tuple[np.ndarray, np.nd
         "--initialization_method", "domainAverageInitialization",
         "--input_speed", f"{case['speed']}", "--input_speed_units", "mps",
         "--input_direction", f"{case['frm']}",
-        "--input_wind_height", "20", "--units_input_wind_height", "ft",
-        "--output_wind_height", "20", "--units_output_wind_height", "ft",
-        "--vegetation", "grass",
+        "--input_wind_height", f"{input_height(case)!r}", "--units_input_wind_height", "m",
+        "--output_wind_height", f"{output_height(case)!r}", "--units_output_wind_height", "m",
+        "--vegetation", vegetation(case),
         "--mesh_resolution", f"{mesh_resolution(case)}", "--units_mesh_resolution", "m",
         "--output_speed_units", "mps",
         "--diurnal_winds", "false",
@@ -209,9 +297,10 @@ def write_case(case: dict, u: np.ndarray, v: np.ndarray) -> Path:
         f"# WindNinja reference '{case['name']}', generated by tools/windninja_oracle/"
         "make_cases.py: do not edit.",
         f"# WindNinja commit {WINDNINJA_COMMIT}, mass-conserving solver, domain-average "
-        "initialization, vegetation grass, "
+        f"initialization, vegetation {vegetation(case)}, "
         + (f"mesh resolution {res:g} m." if coarse else "mesh resolution = cell size."),
-        "# Grids are row-major, row 0 north. u is eastward, v northward (m/s) at 20 ft"
+        "# Grids are row-major, row 0 north, float32 values. u is eastward, v northward (m/s)"
+        " at the output height"
         + (", on WindNinja's mesh_nx x mesh_ny output grid." if coarse else "."),
         f"nx {nx}",
         f"ny {ny}",
@@ -219,18 +308,16 @@ def write_case(case: dict, u: np.ndarray, v: np.ndarray) -> Path:
         f"latitude {case['lat']:g}",
         f"speed {case['speed']:g}",
         f"from {case['frm']:g}",
-        f"height {HEIGHT_20FT:g}",
+        f"vegetation {vegetation(case)}",
+        f"input_height {input_height(case)!r}",
+        f"output_height {output_height(case)!r}",
     ]
     if coarse:
         mesh_ny, mesh_nx = mesh_shape(case)
         lines += [f"mesh_resolution {res:g}", f"mesh_nx {mesh_nx}", f"mesh_ny {mesh_ny}"]
-    for label, grid, fmt in (
-        ("elevation", case["dem"], "{:.2f}"),
-        ("u", u, "{:.4f}"),
-        ("v", v, "{:.4f}"),
-    ):
+    for label, grid in (("elevation", case["dem"]), ("u", u), ("v", v)):
         lines.append(label)
-        lines.extend(" ".join(fmt.format(x) for x in row) for row in grid)
+        lines.extend(" ".join(float32_text(x) for x in row) for row in grid)
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / f"{case['name']}.txt"
     path.write_text("\n".join(lines) + "\n")

@@ -14,17 +14,18 @@ The references were last regenerated (2026-12-10) from behave commit
 from the earlier, unrecorded checkout. Check out that commit to reproduce them exactly:
 
 ```bash
-git clone https://github.com/firelab/behave /tmp/behave
-git -C /tmp/behave checkout 3ca33d5b919d4253b411bfb6464b4c872dda6fc9
-B=/tmp/behave/src/behave
-c++ -std=c++17 -O2 -w -I$B oracle.cpp $(ls $B/*.cpp | grep -v client.cpp) -o /tmp/oracle
-/tmp/oracle > ../../crates/simfire-core/tests/data/behave_reference.csv
+W=$(mktemp -d)   # a fresh private directory; the commands below use $W in the same shell
+git clone https://github.com/firelab/behave $W/behave
+git -C $W/behave checkout 3ca33d5b919d4253b411bfb6464b4c872dda6fc9
+B=$W/behave/src/behave
+c++ -std=c++17 -O2 -w -I$B oracle.cpp $(ls $B/*.cpp | grep -v client.cpp) -o $W/oracle
+$W/oracle > ../../crates/simfire-core/tests/data/behave_reference.csv
 ```
 
 The fuel table `crates/simfire-core/src/fuel_table.rs` is generated from the same source:
 
 ```bash
-python tools/gen_fuel_table.py /tmp/behave/src/behave/fuelModels.cpp > crates/simfire-core/src/fuel_table.rs
+python tools/gen_fuel_table.py $B/fuelModels.cpp > crates/simfire-core/src/fuel_table.rs
 cargo fmt
 ```
 
@@ -33,8 +34,8 @@ surface-fire and active crown fire spotting distance, and firebrand ignition pro
 cases) the same way:
 
 ```bash
-c++ -std=c++17 -O2 -w -I$B spot_oracle.cpp $(ls $B/*.cpp | grep -v client.cpp) -o /tmp/spot_oracle
-/tmp/spot_oracle > ../../crates/simfire-core/tests/data/spot_reference.csv
+c++ -std=c++17 -O2 -w -I$B spot_oracle.cpp $(ls $B/*.cpp | grep -v client.cpp) -o $W/spot_oracle
+$W/spot_oracle > ../../crates/simfire-core/tests/data/spot_reference.csv
 ```
 
 With the argument `terrain` the same binary generates
@@ -43,13 +44,15 @@ With the argument `terrain` the same binary generates
 (192) and torching trees (3,024, all 14 species):
 
 ```bash
-/tmp/spot_oracle terrain > ../../crates/simfire-core/tests/data/spot_terrain_reference.csv
+$W/spot_oracle terrain > ../../crates/simfire-core/tests/data/spot_terrain_reference.csv
 ```
 
 `crown_oracle.cpp` generates `crates/simfire-core/tests/data/crown_reference.csv` (Scott &
-Reinhardt crown fire runs, 2,016 cases):
+Reinhardt crown fire runs, 3,360 cases, including two moisture scenarios too wet for fuel model
+10; regenerated 2026-12-13 at the same behave commit, when those were added, with the earlier
+2,016 rows byte-identical):
 
 ```bash
-c++ -std=c++17 -O2 -w -I$B crown_oracle.cpp $(ls $B/*.cpp | grep -v client.cpp) -o /tmp/crown_oracle
-/tmp/crown_oracle > ../../crates/simfire-core/tests/data/crown_reference.csv
+c++ -std=c++17 -O2 -w -I$B crown_oracle.cpp $(ls $B/*.cpp | grep -v client.cpp) -o $W/crown_oracle
+$W/crown_oracle > ../../crates/simfire-core/tests/data/crown_reference.csv
 ```

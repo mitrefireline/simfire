@@ -100,7 +100,22 @@ pub fn active_crown_max_spot_distance(canopy_height: f64, intensity: f64, wind_2
 
     // Flame height above the canopy: solve y ln y = con by bisection.
     let con = 7.791e-03 * intensity / (h * canopy_wind);
-    let (mut ylo, mut yhi) = (1.0_f64, con.exp());
+    if !con.is_finite() {
+        return 0.0; // an infinite intensity: no meaningful plume
+    }
+    // behave brackets the root with exp(con), which overflows past con ≈ 709 (a hot fire
+    // under a low canopy in light wind); its bisection then never ends. con + e also
+    // brackets the root (there ln y >= 1, so y ln y >= y > con), and takes over when
+    // exp(con) is infinite. Below the overflow the result is behave's, bit for bit.
+    let upper = con.exp();
+    let (mut ylo, mut yhi) = (
+        1.0_f64,
+        if upper.is_finite() {
+            upper
+        } else {
+            con + std::f64::consts::E
+        },
+    );
     let flame_ht = loop {
         let y = 0.5 * (ylo + yhi);
         let test = y * y.ln();

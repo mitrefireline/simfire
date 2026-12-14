@@ -55,20 +55,69 @@ def test_hill_speeds_up_the_crest_and_deflects_the_flanks():
 def test_downscaled_wind_matches_direct_solves_and_caches_by_speed_bin():
     land = _hill()
     dw = DownscaledWind(land, latitude=40.0, mesh_resolution=None)
-    for speed, frm in ((6.0, 225.0), (6.1, 10.0), (2.5, 300.0)):
+    ref = DownscaledWind(land, latitude=40.0, mesh_resolution=None)
+    # 0.3 and 0.6 m/s once shared the 0.5 m/s bin (up to ~10% off in speed); low speeds now
+    # get bins 10% of the speed wide.
+    speeds = ((0.3, 40.0), (0.6, 200.0), (2.5, 300.0), (6.0, 225.0), (6.1, 10.0), (12.3, 280.0))
+    for speed, frm in speeds:
         s, d = dw(speed, frm)
-        ds, dd = dw.solver.solve(speed, frm)
-        # Basis fields are combined linearly; each solve stops at WindNinja's 10% residual,
-        # so the two differ by a little less than that stopping rule leaves.
-        assert np.percentile(np.abs(s - ds), 95) < 0.02 * speed
-        assert np.percentile(_angle(d, dd), 95) < 1.0
-    assert dw.solves == 4  # 6.0 and 6.1 share a bin; 2.5 is another
+        ds, dd = ref.direct(speed, frm)
+        assert s.shape == ds.shape == land.shape
+        # Basis fields solved at the bin's center are combined linearly; each solve stops at
+        # WindNinja's 10% residual. Observed: max 0.16% of the speed, 0.14 deg.
+        assert np.percentile(np.abs(s - ds), 95) < 0.005 * speed, speed
+        assert np.abs(s - ds).max() < 0.01 * speed, speed
+        assert np.percentile(_angle(d, dd), 95) < 0.2, speed
+    assert dw.solves == 10  # 6.0 and 6.1 share a bin; the other four have their own
+    _, center = dw._bin(0.3)
+    assert abs(center / 0.3 - 1) < 0.05
     s, d = dw(0.0, 90.0)
     assert (s == 0).all() and (d == 90.0).all()
     with pytest.raises(ValueError):
         dw(-1.0, 0.0)
     with pytest.raises(ValueError):
         dw(1.0, float("nan"))
+
+
+def test_downscaled_wind_cache_is_bounded():
+    dw = DownscaledWind(_hill(n=24), latitude=40.0, mesh_resolution=None, max_bins=2)
+    for speed in (3.0, 6.0, 9.0):
+        dw(speed, 270.0)
+    assert len(dw._basis) == 2 and dw.solves == 6
+    dw(9.0, 90.0)  # still cached
+    assert dw.solves == 6
+    dw(3.0, 90.0)  # dropped as least recently used: solved again
+    assert dw.solves == 8 and len(dw._basis) == 2
+    assert all(g.dtype == np.float32 for g in dw.basis(3.0))
+    with pytest.raises(ValueError):
+        DownscaledWind(_hill(n=24), latitude=40.0, max_bins=0)
+    with pytest.raises(ValueError):
+        DownscaledWind(_hill(n=24), latitude=40.0, pad_cells=-1)
+
+
+def test_downscaled_wind_padding_removes_the_edge_slowdown():
+    # The same hill in a domain three times wider is the reference: its edges are far away.
+    # Near the small domain's own edges the flow-through boundaries slow the wind; padding
+    # with edge-replicated terrain moves that outside. Observed edge-band max error 0.83 m/s
+    # unpadded, 0.14 padded by 8 cells.
+    truth = TerrainWind(_hill(n=144), latitude=40.0).solve(8.0, 270.0)[0][48:96, 48:96]
+    band = np.ones(truth.shape, bool)
+    band[6:-6, 6:-6] = False
+
+    def edge_error(pad):
+        dw = DownscaledWind(_hill(), latitude=40.0, mesh_resolution=None, pad_cells=pad)
+        return np.abs(dw.direct(8.0, 270.0)[0] - truth)[band].max()
+
+    bare, padded = edge_error(0), edge_error(8)
+    assert bare > 0.5
+    assert padded < 0.25 and padded < 0.3 * bare
+
+
+def test_downscaled_directions_stay_below_360():
+    dw = DownscaledWind(_hill(n=24), latitude=40.0, mesh_resolution=None)
+    for speed in (0.0, 5.0):
+        _, d = dw(speed, 360.0 - 1e-9)
+        assert ((d >= 0) & (d < 360)).all()
 
 
 def test_coarse_mesh_interpolates_back_to_every_cell():

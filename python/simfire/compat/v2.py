@@ -665,7 +665,8 @@ class Config:
         self.landfire_lat_long_box: LandFireLatLongBox | None = None
         if uses_operational:
             op = self.operational
-            assert op is not None and self._op_land is not None
+            if op is None or self._op_land is None:
+                raise RuntimeError("operational config without its landscape")
             self.area = AreaConfig(
                 (rows, cols), int(op.resolution / 0.3048), self.landscape.cell_size
             )
@@ -806,7 +807,8 @@ class Config:
 
     def _functional_elevation_ft(self, rows: int, cols: int, cell_size: float) -> np.ndarray:
         fn = self.terrain.topography_function
-        assert fn is not None
+        if fn is None:
+            raise RuntimeError("functional terrain without a topography_function")
         if fn.name == "flat":
             return np.zeros((rows, cols))
         if fn.name == "gaussian":

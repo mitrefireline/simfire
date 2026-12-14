@@ -1,5 +1,5 @@
 # AGENTS.md: working in `simfire`
-_Updated 2026-12-12. Read this before changing anything in this repo. Keep it short and current: if a rule here turns out to be wrong, fix the rule in the same change._
+_Updated 2026-12-13. Read this before changing anything in this repo. Keep it short and current: if a rule here turns out to be wrong, fix the rule in the same change._
 
 ## What this repo is
 SimFire v3 is a rewrite of MITRE's SimFire wildfire simulator (Apache-2.0), written by Cameron Hilton with Claude (Anthropic) as a coding agent. It pairs a Rust spread engine with Python bindings and a Python data pipeline. The legacy v2 Python/pygame code lives on `main`. The v3 work happens on the `v3` branch. [docs/design.md](docs/design.md) holds the design and its decisions, [docs/validation.md](docs/validation.md) the validation results, and [docs/roadmap.md](docs/roadmap.md) the open work. Read the relevant one before starting anything non-trivial, and update it when a decision or result changes. Code comments cite work items by ID (N1, N24...); [docs/design.md §4](docs/design.md#4-work-items) indexes them.
@@ -18,6 +18,7 @@ SimFire v3 is a rewrite of MITRE's SimFire wildfire simulator (Apache-2.0), writ
 | `docs/` | `design.md`, `validation.md`, `roadmap.md`, and user guides in `guide/` (viewer, replay, RL, outputs, migrating from v2) |
 | `mkdocs.yml`, `tools/mkdocs_hooks.py`, `tools/mkdocs_overrides/` | the docs site (MkDocs Material, `docs` dependency group). The hook renders README.md as the home page and ACKNOWLEDGMENTS.md, NOTICE and LICENSE as pages, and turns links to other repo files into GitHub links, so the Markdown stays written for GitHub. Built `--strict`: a broken link or anchor fails it |
 | `.github/workflows/pages.yml`, `tools/build_site.sh` | GitHub Pages (https://cameronhilton.github.io/simfire/): the viewer at `/`, the docs at `/docs/`. The workflow runs `build_site.sh` (wasm, docs, `_site/`), smoke-tests `_site/` under `/simfire/`, and deploys on pushes to `v3`. `_site/` and `site/` are git-ignored |
+| `.github/workflows/ci.yml`, `security.yml`, `.github/dependabot.yml` | CI (fmt, clippy, Rust tests, ruff with Bandit's S rules, pytest, wasm; torch tests in their own job), secret scanning (gitleaks; reviewed false positives in `.gitleaksignore`) and dependency advisories (osv-scanner on `Cargo.lock` and `uv.lock`), weekly Dependabot. Actions are pinned by SHA, scanner images by digest |
 | `out/`, `logs/`, `target/` | scratch output, git-ignored. Never commit generated runs |
 
 ## Setup
@@ -32,6 +33,7 @@ tools/check.sh                # the gate; see below
   needs torch; without it, it fails at collection, loudly. The full gate always runs
   `uv sync --all-extras` itself, so it installs torch.
 - Rust tooling may not be on `PATH` (e.g. Homebrew's rustup installs its proxies outside it). `tools/check.sh` looks in the usual rustup locations on its own.
+- `rust-toolchain.toml` pins the Rust release for the gate and CI (`rustup toolchain install` fetches it). Bump it on purpose, with the gate green on the new release: a floating `stable` once turned CI red when a new clippy lint arrived.
 - Clippy or check on `simfire-py` outside maturin needs `PYO3_PYTHON=.venv/bin/python`. The gate sets it.
 - After editing engine code the viewer uses, rerun `tools/build_web.sh` before judging anything in the browser. The page loads whatever `web/simfire.wasm` was last built.
 - The site locally: `tools/build_site.sh`, then `python3 -m http.server -d _site 8800` (viewer at `/`, docs at `/docs/`), or `uv run --no-sync --with playwright python tools/web_smoke.py --site _site` to drive it under `/simfire/` as Pages serves it, docs links included. The viewer's Docs link only resolves in `_site/`, not in plain `web/`. Docs alone: `uv run --only-group docs mkdocs serve`.

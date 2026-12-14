@@ -249,7 +249,8 @@ BSD-licensed outside contributions, so it can be read and ported.
 
 C was chosen, with A used only to make the reference outputs (`tools/windninja_oracle/`). On
 coarse meshes the port averages the DEM over each mesh block where WindNinja samples one point;
-that is kept as a modelling choice and bounded by a parity case. Terrain wind stays opt-in
+that is kept as a modelling choice, pinned per real crop by the parity test (given WindNinja's
+point samples, the two agree to float32 rounding). Terrain wind stays opt-in
 because it does not improve replay skill ([validation.md](validation.md#terrain-wind-n3)).
 
 **Defaults change only on fit-set evidence.** Every replay knob, weather source and ignition

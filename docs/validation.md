@@ -25,8 +25,8 @@ and writes reference CSVs. `crates/simfire-core/tests/` compares the Rust engine
 
 | Model | Cases | Test |
 |---|---|---|
-| Surface fire (Rothermel/Albini, every standard fuel model × moisture × wind × slope × direction × canopy), wind limit off and on | 31,800 (19,080 with the limit on, 2,763 of which hit the cap) | `behave_parity.rs` |
-| Crown fire (Van Wagner initiation, Rothermel 1991 crown rate, Scott & Reinhardt crown fraction burned) | 2,016 | `crown_parity.rs` |
+| Surface fire (Rothermel/Albini): every standard fuel model on a grid of 4 moisture scenarios, 4–5 wind speeds, 3 slopes, 3 wind directions and 2 canopy settings, wind limit off and on | 31,800 (19,080 with the limit on, 2,763 of which hit the cap); head-fire direction within 1e-3° (behave's 4-decimal output) except where behave snaps it to 0 | `behave_parity.rs` |
+| Crown fire (Van Wagner initiation, Rothermel 1991 crown rate, Scott & Reinhardt crown fraction burned), 12 fuel models × 5 moisture scenarios (two too wet for fuel model 10, the crown fuel) × wind × slope × direction × 4 canopies | 3,360 | `crown_parity.rs` |
 | Maximum spotting distance (Albini surface and active crown) and Schroeder ignition probability | 360 | `spot_parity.rs` |
 | Spotting over terrain (behave's ridge/valley correction) and torching-tree spotting (all 14 species, flat and mountain) | 5,016 (1,800 surface, 192 crown, 3,024 torching); max abs error 1.0e-4 m (crown), 1.5e-6 m otherwise | `spot_parity.rs` |
 
@@ -51,17 +51,31 @@ fit set, by margins within seed noise, so the default was left alone.
 
 ### Terrain wind against WindNinja (N3)
 
-`tools/windninja_oracle/` (a Docker build of WindNinja's CLI) generated five cases: a Gaussian
-hill under strong and light wind, a ridge with a saddle, and DEM crops from the Post and Chelan
-Hills fires. With the mesh on the DEM cells, `wind.rs` matches WindNinja to a speed error of p95
-≤ 0.0064 m/s (max 0.012) and a direction error of p95 ≤ 0.024° (max 0.041°)
-(`windninja_parity.rs`). On a coarse 120 m mesh a block-constant hill matches to 0.0003 m/s.
-On the real Post crop the port averages the DEM over each mesh block where WindNinja samples
-one point, which moves the 20-ft wind by a median 0.105 m/s (p95 0.375, max 0.705; direction
-p95 2.1°, max 6.6° at 8 m/s). That is a deliberate modelling difference, bounded by a parity
-case. WindNinja's loose stopping rule leaves its own fields within p95 0.02–0.12 m/s of a
-converged solve. Runtime with the mesh on 30 m cells: 256² about 1.6–2.0 s per solve, 512²
-about 7.8 s (the preconditioner is sequential); on a 120 m mesh, 512² takes 0.37 s.
+`tools/windninja_oracle/` (a Docker build of WindNinja's CLI) generated 12 cases: a Gaussian
+hill under strong and light wind, a ridge with a saddle, DEM crops from the Post and Chelan
+Hills fires, brush, trees with a 10 m input wind, a 10 m output, a light wind at 62° N, and
+three cases on a 120 m mesh. The case files hold WindNinja's float32 input DEM and output
+exactly. With the mesh on the DEM cells, `wind.rs` matches WindNinja to at most 1.3e-6 m/s in
+speed and 2e-5° in direction, which is float32 rounding (`windninja_parity.rs`; bounds 1e-4 m/s
+and 1e-3°). The roughness, height and latitude cases exist so that dropping or swapping those
+inputs fails the test. On the 120 m mesh, a block-constant hill and the two real crops
+resampled the way WindNinja samples them match to the same precision. Without that resampling,
+the port averages the DEM over each mesh block where WindNinja samples one point. That moves
+the 20-ft wind on the Post crop by a median 0.105 m/s (p95 0.375, max 0.707; direction p95
+2.1°, max 6.7° at 8 m/s), and on the steeper Chelan crop by 0.058 (p95 0.221, max 0.497;
+direction p95 1.7°, max 4.3° at 5 m/s). That is a deliberate modelling difference. The test pins
+it per crop as a regression check. It is not a bound for other terrain: an independent review
+measured larger differences on a steep canyon. WindNinja's loose stopping rule leaves its own
+fields within p95 0.02–0.12 m/s of a converged solve.
+
+Runtime on an M4 Pro: with the mesh on 30 m cells, 256² takes about 1.6–2.0 s per solve and 512²
+about 7.8 s (the preconditioner is sequential); an independent review measured 20–22 s and
+about 1 GB at 512² on a shared 4-vCPU machine. On a 120 m mesh, 512² takes 0.37 s.
+
+Replay's `DownscaledWind` combines two basis solves per speed bin. Its bins are 10% of the speed
+wide below 5 m/s and 0.5 m/s above, and the combined field stays within 1% of a direct solve
+(`tests/test_wind.py`). It pads the DEM by 8 mesh cells of edge-replicated terrain, because
+WindNinja's fixed side boundaries slow the wind 4–6 mesh cells deep. Its basis cache is bounded.
 
 ### Spread after changing conditions (N8)
 
@@ -264,7 +278,12 @@ The WindNinja port, run on the fit and held-out sets with uniform wind as the ba
 | Set | Growth-phase Dice | All-perimeter Dice | Growth area ratio |
 |---|---|---|---|
 | Fit, uniform → terrain | 0.300 → 0.299 | 0.388 → 0.390 | 0.46 → 0.45 |
-| Held-out, uniform → terrain | 0.479 → 0.461 | 0.479 → 0.461 | 1.23 → 1.07 |
+| Held-out, uniform → terrain | 0.479 → 0.461 | 0.479 → 0.462 | 1.23 → 1.07 |
+
+Rerun 2026-12-13 after `DownscaledWind` gained DEM padding and finer low-speed bins, and the
+crown model's wet-fuel fix: uniform scores are unchanged, and terrain scores match the first
+run to 3 decimals per fire except held-out all-perimeter Dice (0.461 → 0.462). The padding
+changes the wind only near the frame edges, and the bins only light winds.
 
 Per fire, all-perimeter Dice, uniform → terrain: fit Lake 0.366 → 0.360, Airport 0.669 → 0.674,
 Thompson 0.049 → 0.049, Kartar 0.457 → 0.472, Chelan Hills 0.474 → 0.471, Apple Acres

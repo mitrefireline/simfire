@@ -40,10 +40,16 @@ this work came from; the license grants no rights to them (section 6).
 Third-party material
 --------------------
 * Fuel model parameters (crates/simfire-core/src/fuel_table.rs) and the
-  parity test references (crates/simfire-core/tests/data/) are generated
-  from the USDA Forest Service Missoula Fire Sciences Laboratory `behave`
-  library (https://github.com/firelab/behave), the engine of BehavePlus,
-  a work of the U.S. Government in the public domain.
+  fire behavior parity references (crates/simfire-core/tests/data/*.csv)
+  are generated from the USDA Forest Service Missoula Fire Sciences
+  Laboratory `behave` library (https://github.com/firelab/behave), the
+  engine of BehavePlus, a work of the U.S. Government in the public domain.
+* The terrain wind solver (crates/simfire-core/src/wind.rs) is a port of
+  the mass-conserving solver in WindNinja
+  (https://github.com/firelab/windninja), from the same laboratory: a work
+  of the U.S. Government in the public domain, with outside contributions
+  under the BSD-3-Clause license. Its parity references
+  (crates/simfire-core/tests/data/windninja/) are WindNinja's own output.
 * The scenario gallery (web/gallery/) redistributes data derived from the
   three sources below.
 * Weather data in tests/data/, in replay bundles and in web/gallery/: Open-Meteo.com

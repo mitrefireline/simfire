@@ -54,7 +54,17 @@ line-length = 100
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "NPY"]
+# S: flake8-bandit security checks (ruff's port of Bandit, which v2's CI ran).
+select = ["E", "F", "I", "UP", "B", "SIM", "NPY", "S"]
+# S603 flags every subprocess call that passes an argument list, the safe form; the calls
+# here run fixed programs (git, docker, a local server) with argv lists, never a shell.
+ignore = ["S603"]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest's asserts are the tests; conftest names 0.0.0.0 as a loopback host to allow.
+"tests/**" = ["S101", "S104"]
+# Generator and oracle scripts check their own inputs with assert.
+"tools/**" = ["S101"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

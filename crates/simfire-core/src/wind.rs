@@ -54,6 +54,10 @@ const NEUTRAL_OBUKHOV_LENGTH: f64 = 9999.0;
 const ALPHA: f64 = 1.0;
 const R: f64 = 1.0 / (2.0 * ALPHA * ALPHA);
 
+/// Elevations (m) the solver accepts: from below the Dead Sea shore to above Everest. A
+/// value outside is almost always a nodata sentinel, which would put a cliff in the mesh.
+pub const ELEVATION_RANGE: std::ops::RangeInclusive<f32> = -1000.0..=10000.0;
+
 /// Surface roughness of the dominant vegetation (WindNinja's `vegetation` choice).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Roughness {
@@ -141,6 +145,9 @@ pub enum WindError {
     ShapeMismatch { expected: usize, got: usize },
     /// A non-finite elevation.
     NonFiniteElevation { index: usize },
+    /// An elevation outside [`ELEVATION_RANGE`], usually a nodata sentinel (-9999, 32767)
+    /// left in the DEM.
+    ElevationOutOfRange { index: usize, value: f32 },
     /// A configuration value out of range.
     InvalidParameter { name: &'static str, value: f64 },
     /// The conjugate-gradient solve did not reach the tolerance.
@@ -164,6 +171,11 @@ impl fmt::Display for WindError {
             Self::NonFiniteElevation { index } => {
                 write!(f, "elevation at cell {index} is not finite")
             }
+            Self::ElevationOutOfRange { index, value } => write!(
+                f,
+                "elevation {value} m at cell {index} is outside {:?} m (a nodata value?)",
+                ELEVATION_RANGE
+            ),
             Self::InvalidParameter { name, value } => write!(f, "invalid {name}: {value}"),
             Self::NotConverged {
                 iterations,
@@ -288,6 +300,12 @@ impl TerrainWind {
         if let Some(index) = elevation.iter().position(|e| !e.is_finite()) {
             return Err(WindError::NonFiniteElevation { index });
         }
+        if let Some(index) = elevation.iter().position(|e| !ELEVATION_RANGE.contains(e)) {
+            return Err(WindError::ElevationOutOfRange {
+                index,
+                value: elevation[index],
+            });
+        }
         let res = config.mesh_resolution.unwrap_or(cell_size).max(cell_size);
         let (nx, ny, ground) = if res > cell_size {
             coarsen(elevation, width, height, cell_size, res)
@@ -313,7 +331,13 @@ impl TerrainWind {
         let mut top = first * (g.powf(nz as f64) - 1.0) / (g - 1.0);
         top = top.max(3.0 * (config.output_height + rough_h));
         top = top.max(3.0 * (config.input_height + rough_h));
-        let peak = ground.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        // The peak of the full-resolution DEM, as WindNinja takes it before it resamples
+        // the DEM to the mesh (Mesh::compute_domain_height, then buildStandardMesh). On a
+        // coarse mesh the block means sit below it.
+        let peak = elevation
+            .iter()
+            .map(|&e| e as f64)
+            .fold(f64::NEG_INFINITY, f64::max);
         top += peak;
 
         // Layer heights: Mesh::get_z.
@@ -476,10 +500,9 @@ impl TerrainWind {
             let geo = self.element_geometry(e)?;
             // One-point quadrature: weight 8, so S = 8 det (∇N R ∇N).
             let w = 8.0 * geo.det;
-            for a in 0..8 {
-                let na = geo.nodes[a];
-                for b in 0..8 {
-                    let Some(sl) = slot[a][b] else { continue };
+            for (a, (&na, slots)) in geo.nodes.iter().zip(&slot).enumerate() {
+                for (b, &sl) in slots.iter().enumerate() {
+                    let Some(sl) = sl else { continue };
                     let s = w
                         * R
                         * (geo.grad[0][a] * geo.grad[0][b]
@@ -553,8 +576,8 @@ impl TerrainWind {
             }
             // Lower rows: slots 1-4 stay in the layer; 5-13 come from the layer below.
             let last = if n >= layer { 14 } else { 5 };
-            for s in 1..last {
-                let m = n - off[s];
+            for (s, &o) in off.iter().enumerate().take(last).skip(1) {
+                let m = n - o;
                 acc += self.stiffness[m][s] * x[m];
             }
             acc
@@ -671,7 +694,7 @@ impl TerrainWind {
         if speed == 0.0 {
             return Ok(WindField {
                 speed: vec![0.0; cells],
-                direction: vec![wind_from.rem_euclid(360.0) as f32; cells],
+                direction: vec![direction_f32(wind_from); cells],
                 iterations: 0,
                 residual: 0.0,
             });
@@ -787,7 +810,7 @@ impl TerrainWind {
                 for c in 0..self.width {
                     let (s, d) = uv_to_speed_from(mu[i * self.nx + c], mv[i * self.nx + c]);
                     speed_out[r * self.width + c] = s as f32;
-                    dir_out[r * self.width + c] = d as f32;
+                    dir_out[r * self.width + c] = direction_f32(d);
                 }
             }
         } else {
@@ -808,7 +831,7 @@ impl TerrainWind {
                     };
                     let (s, d) = uv_to_speed_from(at(&mu), at(&mv));
                     speed_out[r * self.width + c] = s as f32;
-                    dir_out[r * self.width + c] = d as f32;
+                    dir_out[r * self.width + c] = direction_f32(d);
                 }
             }
         }
@@ -918,6 +941,13 @@ fn coarsen(
 fn from_to_uv(speed: f64, from: f64) -> (f64, f64) {
     let rad = from.to_radians();
     (-speed * rad.sin(), -speed * rad.cos())
+}
+
+/// A direction in degrees as f32 in [0, 360). Rounding to f32 can carry an angle just
+/// below 360 (or `rem_euclid` of a tiny negative angle) up to exactly 360.0, which is 0.
+fn direction_f32(degrees: f64) -> f32 {
+    let d = degrees.rem_euclid(360.0) as f32;
+    if d >= 360.0 { 0.0 } else { d }
 }
 
 /// (speed, from-direction in degrees in [0, 360)) of a horizontal wind (u, v).

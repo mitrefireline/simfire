@@ -22,3 +22,14 @@ web/scenarios/
 # The Pages site (tools/build_site.sh) and mkdocs output
 /_site/
 /site/
+
+# Local settings and secrets that must never be committed
+.claude/settings.local.json
+.env
+.env.*
+.vscode/
+.idea/
+# Scratch run outputs
+/runs/
+*.gif
+!docs/media/*.gif

@@ -81,6 +81,24 @@ fn calm_input_gives_calm_output() {
 }
 
 #[test]
+fn directions_stay_below_360() {
+    // A from-direction a hair below 360 (or below 0) rounds to 360.0 in f32; the field
+    // reports it as 0, in [0, 360) as documented.
+    let n = 12;
+    let solver = TerrainWind::new(&vec![500.0; n * n], n, n, CS, WindConfig::default()).unwrap();
+    for from in [-1e-9, 360.0 - 1e-9, 720.0, -360.0] {
+        for speed in [0.0, 5.0] {
+            let f = solver.solve(speed, from).unwrap();
+            assert!(
+                f.direction.iter().all(|d| (0.0..360.0).contains(d)),
+                "from {from}, speed {speed}: {:?}",
+                f.direction.iter().copied().fold(f32::MIN, f32::max)
+            );
+        }
+    }
+}
+
+#[test]
 fn rejects_bad_input() {
     let n = 12;
     let ok = WindConfig::default();
@@ -93,6 +111,16 @@ fn rejects_bad_input() {
     assert_eq!(
         TerrainWind::new(&nan, n, n, CS, ok.clone()).unwrap_err(),
         WindError::NonFiniteElevation { index: 5 }
+    );
+    // A nodata sentinel left in the DEM is refused, not meshed as a 10 km pit.
+    let mut nodata = hill(n);
+    nodata[7] = -9999.0;
+    assert_eq!(
+        TerrainWind::new(&nodata, n, n, CS, ok.clone()).unwrap_err(),
+        WindError::ElevationOutOfRange {
+            index: 7,
+            value: -9999.0
+        }
     );
     assert!(matches!(
         TerrainWind::new(&[0.0; 4], 2, 2, CS, ok.clone()),

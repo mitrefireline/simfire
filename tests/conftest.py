@@ -1,11 +1,18 @@
 """Keep the default suite offline: a test that isn't marked ``network`` can't open a
-connection to another host (loopback and Unix sockets still work)."""
+connection to another host (loopback and Unix sockets still work). Proxy variables are
+cleared too: a proxy on loopback would otherwise carry a request out of the machine."""
 
 import socket
 
 import pytest
 
 _LOCAL = {"localhost", "127.0.0.1", "::1", "0.0.0.0", ""}
+#: Environment variables HTTP clients (httpx, urllib, requests) read a proxy from.
+PROXY_VARIABLES = tuple(
+    v
+    for name in ("http_proxy", "https_proxy", "all_proxy", "no_proxy")
+    for v in (name, name.upper())
+)
 _real_connect = socket.socket.connect
 _real_getaddrinfo = socket.getaddrinfo
 
@@ -31,6 +38,8 @@ def _no_network(request, monkeypatch):
     if request.node.get_closest_marker("network"):
         yield
         return
+    for var in PROXY_VARIABLES:
+        monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(socket.socket, "connect", _guarded_connect)
     monkeypatch.setattr(socket, "getaddrinfo", _guarded_getaddrinfo)
     yield

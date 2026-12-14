@@ -338,7 +338,10 @@ def _record(irwin_id: str, feats: list[dict[str, Any]], layer: str) -> FireRecor
     props = [f["properties"] for f in feats]
     first = next(p for p in props if p.get("attr_FireDiscoveryDateTime"))
     discovery = _utc(first["attr_FireDiscoveryDateTime"])
-    assert discovery is not None
+    if discovery is None:
+        raise ValueError(
+            f"unreadable discovery time {first['attr_FireDiscoveryDateTime']!r} in a WFIGS record"
+        )
     lat, lon = first.get("attr_InitialLatitude"), first.get("attr_InitialLongitude")
     lo = discovery - dt.timedelta(days=_MAX_DAYS_BEFORE)
     hi = discovery + dt.timedelta(days=_MAX_DAYS_AFTER)

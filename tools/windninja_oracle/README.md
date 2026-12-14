@@ -6,9 +6,9 @@ domain, outside contributions BSD-3-Clause) for the terrain wind parity test
 (`crates/simfire-core/tests/windninja_parity.rs`). The files are generated: never edit them.
 
 Each case is a DEM and a domain-average wind, run through WindNinja's mass-conserving solver
-(domain-average initialization, vegetation grass, no diurnal or stability terms, 20-ft input
-and output heights, mesh resolution equal to the cell size unless stated). `make_cases.py`
-lists them:
+(domain-average initialization, no diurnal or stability terms, mesh resolution equal to the
+cell size unless stated). Vegetation is grass and the input and output heights are 20 ft
+unless stated. `make_cases.py` lists them:
 
 | Case | DEM | Wind |
 |---|---|---|
@@ -19,8 +19,17 @@ lists them:
 | `chelan_hills` | 96 x 96 crop of the fit set's Chelan Hills 2026 clip (cached LANDFIRE), most relief | 5 m/s from 200°, 47.83° N |
 | `gaussian_hill_mesh120` | the Gaussian hill made of 4 x 4 constant blocks, **120 m mesh** | 10 m/s from 270°, 37° N |
 | `post_2024_mesh120` | the `post_2024` crop, **120 m mesh** | 8 m/s from 315°, 34.73° N |
+| `chelan_hills_mesh120` | the `chelan_hills` crop, **120 m mesh** | 5 m/s from 200°, 47.83° N |
+| `ridge_brush` | the ridge, **brush** | 6 m/s from 240°, 40° N |
+| `gaussian_hill_trees_10m` | the hill, **trees**, **10 m input** height | 8 m/s from 300°, 37° N |
+| `ridge_output_10m` | the ridge, **10 m output** height | 6 m/s from 240°, 40° N |
+| `ridge_light_62n` | the ridge, **10 m input** height | 1.5 m/s from 20°, **62° N** (shallow boundary layer) |
 
-The two `*_mesh120` cases run the coarse mesh replay uses by default (`--wind-mesh 120`).
+The last four exist so that the parity test notices a roughness height, an input or output
+height, or the latitude being dropped or swapped: every other case is grass with equal
+heights, and only a light wind far north puts the boundary layer inside the domain.
+
+The three `*_mesh120` cases run the coarse mesh replay uses by default (`--wind-mesh 120`).
 WindNinja then writes its output on the 120 m mesh, so their `u` and `v` grids are
 `mesh_nx` x `mesh_ny` (header keys `mesh_resolution`, `mesh_nx`, `mesh_ny`). WindNinja
 coarsens the DEM by sampling one cell per mesh block, while `simfire_core::wind` averages the
@@ -45,9 +54,11 @@ uv run python tools/windninja_oracle/make_cases.py --only ridge
 ```
 
 The script writes each DEM to a temporary directory, runs `WindNinja_cli` in the container
-with that directory mounted, reads the HUVW GeoTIFF output (float32 u, v at 20 ft) and writes
-the case file. The real cases read LANDFIRE clips from `~/.cache/simfire/landfire` (the
-Chelan Hills clip is there after a `simfire replay --set fit` run).
+with that directory mounted, reads the HUVW GeoTIFF output (float32 u, v at the output
+height) and writes the case file. The real cases read LANDFIRE clips: the Post Fire clip is
+in the repo, and the Chelan Hills clip is in `~/.cache/simfire/landfire` after a `simfire
+replay --set fit` run. Without that clip, the script reuses the DEM already in the case file
+(written at full float32 precision, so it is the same DEM).
 
 To remove the oracle afterwards:
 
@@ -59,6 +70,9 @@ docker builder prune      # build cache from the image build
 ## Case file format
 
 Comment lines start with `#`. Then `key value` lines (`nx`, `ny`, `cell_size` in m,
-`latitude`, `speed` in m/s, `from` in degrees, `height` in m), then three grids, each a label
-line (`elevation`, `u`, `v`) followed by `ny` rows of `nx` space-separated values, row 0
-north. `u` is eastward and `v` northward wind (m/s) at the output height.
+`latitude`, `speed` in m/s, `from` in degrees, `vegetation` (`grass`, `brush` or `trees`),
+`input_height` and `output_height` in m above the vegetation, and for coarse cases
+`mesh_resolution`, `mesh_nx`, `mesh_ny`), then three grids, each a label line (`elevation`,
+`u`, `v`) followed by rows of space-separated values, row 0 north. `u` is eastward and `v`
+northward wind (m/s) at the output height. Every value is the shortest decimal that reads
+back as the same float32: the DEM WindNinja was given and the wind it wrote, exactly.

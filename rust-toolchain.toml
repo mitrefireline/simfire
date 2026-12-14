@@ -1,0 +1,6 @@
+# The Rust release the gate and CI run. A floating `stable` let a new clippy lint fail CI on
+# code that had passed; bump this on purpose, with `tools/check.sh` green on the new release.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

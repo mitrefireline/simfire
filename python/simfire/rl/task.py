@@ -231,7 +231,8 @@ class FireTask:
         """
         c = self.config
         sim = self.sim
-        assert sim is not None, "call reset() first"
+        if sim is None:
+            raise RuntimeError("call reset() first")
         kind = c.resource_spec().treatment
         t0 = sim.time
         state0 = sim.burn_state
@@ -370,7 +371,8 @@ class FireTask:
         Wind is not a channel: it is in the ``wind`` vector of the observation dict.
         """
         sim = self.sim
-        assert sim is not None
+        if sim is None:
+            raise RuntimeError("call reset() first")
         n = self.config.size
         obs = np.zeros((self.N_CHANNELS, n, n), np.float32)
         state = sim.burn_state

@@ -1,0 +1,3 @@
+# Reviewed gitleaks false positives, by fingerprint (commit:file:rule:line).
+# tests/test_firms.py: a made-up FIRMS key in the right format, "never a real one".
+8ce279e89c9a505a78494a7a5bd4357c59010fec:tests/test_firms.py:generic-api-key:23

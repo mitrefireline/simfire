@@ -69,7 +69,7 @@ the implementation:
 | Engine | Python; fire state is a list of pygame sprites, updated per cell in Python | Rust; event-driven minimum-travel-time spread ([engine.rs](crates/simfire-core/src/engine.rs)) |
 | Speed, 512² grid | 125 ms per step and 4.6 s to initialize on v2's functional chaparral config ([benchmark](docs/design.md#12-performance)) | ~0.06–0.08 ms per simulated minute with spotting and crown fire on, on the v3 bench's procedural landscape (`cargo run --release -p simfire-core --example bench`). Different workloads, so not a like-for-like ratio |
 | Surface fire | Rothermel with the 1-h fuel class only, no midflame wind adjustment | Rothermel/Albini ported from USFS [`behave`](https://github.com/firelab/behave); matches BehavePlus on 31,800 cases |
-| Crown fire, spotting, acceleration | — | Van Wagner / Rothermel / Scott & Reinhardt crown fire (2,016 parity cases), Albini spotting with Schroeder ignition, Alexander acceleration |
+| Crown fire, spotting, acceleration | — | Van Wagner / Rothermel / Scott & Reinhardt crown fire (3,360 parity cases), Albini spotting with Schroeder ignition, Alexander acceleration |
 | Fuel moisture | One value set in the config | Optional per-cell dead fuel moisture following sun, slope, shade and a daily cycle (NFDRS 1978) |
 | Real landscapes | LANDFIRE client broken (old endpoint returns 404) | LANDFIRE Product Service v2 client, 30 m fuels, canopy and terrain for any CONUS box, cached |
 | Real fires | BurnMD historical data layer | `simfire replay`: WFIGS perimeters and Open-Meteo hourly weather, scored with Sørensen-Dice; a fixed held-out set of 10 fires that nothing is tuned on |
@@ -84,9 +84,9 @@ the implementation:
 - **Fire behavior that matches BehavePlus.** Rothermel (1972) surface fire with Albini (1976)
   multi-size-class weighting, dynamic herbaceous curing, wind adjustment factors and elliptical
   fire shape, ported from the USFS [`behave`](https://github.com/firelab/behave) engine. It
-  matches behave on 31,800 surface-fire test cases (every standard fuel model × moisture ×
-  wind × slope × direction × canopy combination, with Rothermel's wind limit off and on), and
-  on its crown fire and spotting models too. All 13 Anderson and 40 Scott & Burgan fuel models
+  matches behave on 31,800 surface-fire test cases (every standard fuel model, each on a grid
+  of 4 moisture scenarios, 4–5 wind speeds, 3 slopes, 3 wind directions and 2 canopy settings,
+  with Rothermel's wind limit off and on), and on its crown fire and spotting models too. All 13 Anderson and 40 Scott & Burgan fuel models
   are included. That checks the equations, not whole fires: on ten held-out historical fires,
   untuned and without suppression, the median per-fire Sørensen-Dice is 0.48 (0.14–0.73), and
   simulated fires often run too far, too early or the wrong way. Calibration, a second weather

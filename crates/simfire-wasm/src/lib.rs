@@ -49,6 +49,39 @@ pub unsafe extern "C" fn dealloc(ptr: *mut u8, len: usize) {
     unsafe { drop(Vec::from_raw_parts(ptr.cast::<u64>(), 0, words(len))) };
 }
 
+/// The object behind a handle argument, or `return $null` (or plain `return`) from the
+/// calling function when the handle is null. A dangling or wrong-typed handle is still the caller's error.
+macro_rules! handle {
+    ($p:expr) => {
+        match unsafe { $p.as_ref() } {
+            Some(v) => v,
+            None => return,
+        }
+    };
+    ($p:expr, $null:expr) => {
+        match unsafe { $p.as_ref() } {
+            Some(v) => v,
+            None => return $null,
+        }
+    };
+}
+
+/// As [`handle!`], for a handle the call mutates.
+macro_rules! handle_mut {
+    ($p:expr) => {
+        match unsafe { $p.as_mut() } {
+            Some(v) => v,
+            None => return,
+        }
+    };
+    ($p:expr, $null:expr) => {
+        match unsafe { $p.as_mut() } {
+            Some(v) => v,
+            None => return $null,
+        }
+    };
+}
+
 unsafe fn slice<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
     if ptr.is_null() || len == 0 {
         &[]
@@ -99,7 +132,9 @@ pub unsafe extern "C" fn landscape_new(
     canopy_base_height: *const f32,
     canopy_bulk_density: *const f32,
 ) -> *mut Land {
-    let n = width as usize * height as usize;
+    let Some(n) = (width as usize).checked_mul(height as usize) else {
+        return std::ptr::null_mut();
+    };
     let layer = |p: *const f32| unsafe {
         let s = slice(p, n);
         if s.is_empty() {
@@ -134,24 +169,24 @@ pub unsafe extern "C" fn landscape_free(land: *mut Land) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn landscape_width(land: *const Land) -> u32 {
-    unsafe { (*land).0.width() as u32 }
+    handle!(land, 0).0.width() as u32
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn landscape_height(land: *const Land) -> u32 {
-    unsafe { (*land).0.height() as u32 }
+    handle!(land, 0).0.height() as u32
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn landscape_cell_size(land: *const Land) -> f64 {
-    unsafe { (*land).0.cell_size() }
+    handle!(land, f64::NAN).0.cell_size()
 }
 
 /// Pointer to the row-major elevation layer (m, width × height `f32`s), owned by the
 /// landscape and valid until it is freed. Copy it out before any call that may grow memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn landscape_elevation(land: *const Land) -> *const f32 {
-    unsafe { (*land).0.elevation().as_ptr() }
+    handle!(land, std::ptr::null()).0.elevation().as_ptr()
 }
 
 /// Writes the fuel model's "CODE: name" as UTF-8 into `out` (up to `cap` bytes); returns
@@ -192,6 +227,7 @@ pub unsafe extern "C" fn sim_new(
     day_of_year: f64,
     start_hour: f64,
 ) -> *mut Simulation {
+    let land = handle!(land, std::ptr::null_mut()).0.clone();
     let weather = unsafe { make_weather(weather) };
     let config = SimConfig {
         spotting: spotting != 0,
@@ -206,7 +242,6 @@ pub unsafe extern "C" fn sim_new(
         },
         ..Default::default()
     };
-    let land = unsafe { (*land).0.clone() };
     Box::into_raw(Box::new(Simulation::new(land, weather, config)))
 }
 
@@ -249,14 +284,14 @@ pub unsafe extern "C" fn sim_free(sim: *mut Simulation) {
 /// An independent copy (for what-if branches).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sim_clone(sim: *const Simulation) -> *mut Simulation {
-    Box::into_raw(Box::new(unsafe { (*sim).clone() }))
+    Box::into_raw(Box::new(handle!(sim, std::ptr::null_mut()).clone()))
 }
 
 /// Change the weather now; `weather` is a record as for [`sim_new`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sim_set_weather(sim: *mut Simulation, weather: *const f64) {
-    let w = unsafe { make_weather(weather) };
-    unsafe { (*sim).set_weather(w) };
+    let sim = handle_mut!(sim);
+    sim.set_weather(unsafe { make_weather(weather) });
 }
 
 /// Change the weather at absolute simulation time `at` (minutes); `weather` is a record as
@@ -268,8 +303,9 @@ pub unsafe extern "C" fn sim_schedule_weather(
     at: f64,
     weather: *const f64,
 ) -> u32 {
+    let sim = handle_mut!(sim, 0);
     let w = unsafe { make_weather(weather) };
-    unsafe { (*sim).try_schedule_weather(at, w) }.is_ok() as u32
+    sim.try_schedule_weather(at, w).is_ok() as u32
 }
 
 /// Values in a moisture clock record: time, last update, next update and rain start
@@ -287,11 +323,11 @@ pub unsafe extern "C" fn sim_moisture_state(
     dead: *mut f32,
     cells: usize,
 ) -> u32 {
-    let sim = unsafe { &*sim };
+    let sim = handle!(sim, 0);
     let Some(s) = sim.moisture_state() else {
         return 0;
     };
-    if cells != s.dead.len() {
+    if cells != s.dead.len() || clock.is_null() {
         return 0;
     }
     let c = [
@@ -321,9 +357,17 @@ pub unsafe extern "C" fn sim_resume_moisture(
     dead: *const f32,
     cells: usize,
 ) -> u32 {
+    let sim = handle_mut!(sim, 0);
+    // Check the count against the grid before reading `dead` with it.
+    if cells != sim.landscape().len() {
+        return 0;
+    }
+    let Some(values) = cells.checked_mul(3) else {
+        return 0;
+    };
     let c = unsafe { slice(clock, MOISTURE_CLOCK_LEN) };
-    let d = unsafe { slice(dead, 3 * cells) };
-    if c.len() != MOISTURE_CLOCK_LEN || d.len() != 3 * cells {
+    let d = unsafe { slice(dead, values) };
+    if c.len() != MOISTURE_CLOCK_LEN || d.len() != values {
         return 0;
     }
     let (chunks, _) = d.as_chunks::<3>();
@@ -334,19 +378,19 @@ pub unsafe extern "C" fn sim_resume_moisture(
         rain_start: (!c[3].is_nan()).then_some(c[3]),
         dead: chunks.to_vec(),
     };
-    unsafe { (*sim).try_resume_moisture(state) }.is_ok() as u32
+    sim.try_resume_moisture(state).is_ok() as u32
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sim_ignite(sim: *mut Simulation, x: u32, y: u32) -> u32 {
-    unsafe { (*sim).ignite(x as usize, y as usize) as u32 }
+    handle_mut!(sim, 0).ignite(x as usize, y as usize) as u32
 }
 
 /// Advance by `minutes`. Returns 1, or 0 (and does nothing) unless `minutes` is finite
 /// and not negative, as Python's `advance` raises.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sim_advance(sim: *mut Simulation, minutes: f64) -> u32 {
-    unsafe { (*sim).try_advance(minutes) }.is_ok() as u32
+    handle_mut!(sim, 0).try_advance(minutes).is_ok() as u32
 }
 
 /// Treat `n` cells given as (x, y) u32 pairs. `kind`: 1 handline, 2 wetline,
@@ -361,32 +405,36 @@ pub unsafe extern "C" fn sim_apply_treatment(
     let Some(kind) = u8::try_from(kind).ok().and_then(Treatment::from_u8) else {
         return;
     };
-    let (pairs, _) = unsafe { slice(xy, 2 * n) }.as_chunks::<2>();
+    let sim = handle_mut!(sim);
+    let Some(values) = n.checked_mul(2) else {
+        return;
+    };
+    let (pairs, _) = unsafe { slice(xy, values) }.as_chunks::<2>();
     let cells: Vec<(usize, usize)> = pairs
         .iter()
         .map(|&[x, y]| (x as usize, y as usize))
         .collect();
-    unsafe { (*sim).apply_treatment(&cells, kind) };
+    sim.apply_treatment(&cells, kind);
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sim_time(sim: *const Simulation) -> f64 {
-    unsafe { (*sim).time() }
+    handle!(sim, f64::NAN).time()
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sim_burned_area_ha(sim: *const Simulation) -> f64 {
-    unsafe { (*sim).burned_area_m2() / 1e4 }
+    handle!(sim, f64::NAN).burned_area_m2() / 1e4
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sim_spot_fires(sim: *const Simulation) -> u32 {
-    unsafe { (*sim).spot_fires() as u32 }
+    handle!(sim, 0).spot_fires() as u32
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sim_is_extinguished(sim: *const Simulation) -> u32 {
-    unsafe { (*sim).is_extinguished() as u32 }
+    handle!(sim, 0).is_extinguished() as u32
 }
 
 /// Arrival time (minutes, +inf if unburned) of every cell, row-major, as f64 (Python's
@@ -394,13 +442,14 @@ pub unsafe extern "C" fn sim_is_extinguished(sim: *const Simulation) -> u32 {
 /// simulation or grows memory.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sim_arrival(sim: *const Simulation) -> *const f64 {
-    unsafe { (*sim).arrival().as_ptr() }
+    handle!(sim, std::ptr::null()).arrival().as_ptr()
 }
 
 /// Count of burned cells that torched (`state` 1) or crowned (`state` 2).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sim_crown_cells(sim: *const Simulation, state: u32) -> u32 {
-    unsafe { (*sim).crown_state() }
+    handle!(sim, 0)
+        .crown_state()
         .iter()
         .filter(|&&s| s as u32 == state)
         .count() as u32
@@ -415,7 +464,10 @@ const CELL_INFO_LEN: usize = 11;
 /// Outside the grid all 11 are NaN.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sim_cell_info(sim: *const Simulation, x: u32, y: u32, out: *mut f64) {
-    let sim = unsafe { &*sim };
+    if out.is_null() {
+        return;
+    }
+    let sim = handle!(sim);
     let land = sim.landscape();
     if x as usize >= land.width() || y as usize >= land.height() {
         unsafe { std::slice::from_raw_parts_mut(out, CELL_INFO_LEN).fill(f64::NAN) };
@@ -547,7 +599,7 @@ fn fuel_base(land: &Landscape, shade: &[f32]) -> Vec<[f32; 3]> {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn renderer_new(land: *const Land) -> *mut Renderer {
-    let land = unsafe { &(*land).0 };
+    let land = &handle!(land, std::ptr::null_mut()).0;
     let shade = hillshade(land);
     let base = fuel_base(land, &shade);
     Box::into_raw(Box::new(Renderer {
@@ -591,7 +643,7 @@ pub unsafe extern "C" fn renderer_set_layer(
     layer: u32,
     range: *mut f64,
 ) {
-    let (r, sim) = unsafe { (&mut *r, &*sim) };
+    let (r, sim) = (handle_mut!(r), handle!(sim));
     let land = sim.landscape();
     let nonburnable = |i: usize| !matches!(land.fuel()[i], 1..=90 | 100..=255);
     let (values, lo, hi, log): (Vec<f32>, f32, f32, bool) = match layer {
@@ -681,7 +733,10 @@ pub unsafe extern "C" fn renderer_draw(
     ember_minutes: f64,
     contour_minutes: f64,
 ) -> *const u8 {
-    let (r, sim) = unsafe { (&mut *r, &*sim) };
+    let (r, sim) = (
+        handle_mut!(r, std::ptr::null()),
+        handle!(sim, std::ptr::null()),
+    );
     paint(
         r,
         sim,
@@ -706,7 +761,10 @@ pub unsafe extern "C" fn renderer_draw_at(
     ember_minutes: f64,
     contour_minutes: f64,
 ) -> *const u8 {
-    let (r, sim) = unsafe { (&mut *r, &*sim) };
+    let (r, sim) = (
+        handle_mut!(r, std::ptr::null()),
+        handle!(sim, std::ptr::null()),
+    );
     let now = sim.time();
     let live = sim.burn_state();
     if at.is_nan() || at >= now {
@@ -812,7 +870,11 @@ pub unsafe extern "C" fn renderer_compare(
     base: *const Simulation,
     counts: *mut u32,
 ) -> *const u8 {
-    let (r, sim, base) = unsafe { (&mut *r, &*sim, &*base) };
+    let (r, sim, base) = (
+        handle_mut!(r, std::ptr::null()),
+        handle!(sim, std::ptr::null()),
+        handle!(base, std::ptr::null()),
+    );
     let (a, b) = (sim.arrival(), base.arrival());
     let (mut saved, mut extra) = (0u32, 0u32);
     for i in 0..r.base.len() {
@@ -832,13 +894,70 @@ pub unsafe extern "C" fn renderer_compare(
             px[c] = (0.35 * px[c] as f32 + 0.65 * tint[c]) as u8;
         }
     }
-    unsafe { std::ptr::copy_nonoverlapping([saved, extra].as_ptr(), counts, 2) };
+    if !counts.is_null() {
+        unsafe { std::ptr::copy_nonoverlapping([saved, extra].as_ptr(), counts, 2) };
+    }
     r.frame.as_ptr()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn null_handles_and_bad_counts_are_refused() {
+        use std::ptr::{null, null_mut};
+        unsafe {
+            assert_eq!(landscape_width(null()), 0);
+            assert!(landscape_cell_size(null()).is_nan());
+            assert!(landscape_elevation(null()).is_null());
+            let w = [0.0f64; WEATHER_LEN];
+            assert!(sim_new(null(), w.as_ptr(), 0, 0, 0, 0.0, 0, 37.0, 196.0, 13.0).is_null());
+            assert!(sim_clone(null()).is_null());
+            assert_eq!(sim_ignite(null_mut(), 0, 0), 0);
+            assert_eq!(sim_advance(null_mut(), 1.0), 0);
+            assert!(sim_time(null()).is_nan());
+            assert!(sim_arrival(null()).is_null());
+            sim_set_weather(null_mut(), w.as_ptr());
+            sim_apply_treatment(null_mut(), null(), 0, 1);
+            assert!(renderer_new(null()).is_null());
+            assert!(renderer_draw(null_mut(), null(), 0.0, 0.0).is_null());
+            // A width x height that overflows usize (on wasm32) is refused, not wrapped.
+            if usize::BITS == 32 {
+                let big = landscape_new(
+                    u32::MAX,
+                    2,
+                    30.0,
+                    null(),
+                    null(),
+                    null(),
+                    null(),
+                    null(),
+                    null(),
+                );
+                assert!(big.is_null());
+            }
+            let land = landscape_procedural(16, 16, 1, 100.0);
+            let mut weather = w;
+            weather[2..7].copy_from_slice(&[0.06, 0.07, 0.08, 0.6, 0.9]);
+            let sim = sim_new(land, weather.as_ptr(), 0, 0, 0, 0.0, 1, 37.0, 196.0, 13.0);
+            // A cell count that doesn't match the grid is refused before `dead` is read
+            // (here a null pointer that a count of usize::MAX / 2 would overflow 3 * cells on).
+            let clock = [0.0, 0.0, 60.0, f64::NAN];
+            assert_eq!(
+                sim_resume_moisture(sim, clock.as_ptr(), null(), usize::MAX / 2),
+                0
+            );
+            assert_eq!(sim_resume_moisture(sim, clock.as_ptr(), null(), 255), 0);
+            // A treatment count whose 2 * n overflows is ignored.
+            sim_apply_treatment(sim, null(), usize::MAX, 1);
+            let mut info = [0.0; 11];
+            sim_cell_info(null(), 0, 0, info.as_mut_ptr());
+            sim_cell_info(sim, 0, 0, null_mut());
+            sim_free(sim);
+            landscape_free(land);
+        }
+    }
 
     #[test]
     fn c_api_round_trip() {

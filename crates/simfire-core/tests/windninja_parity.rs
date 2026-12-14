@@ -4,21 +4,24 @@
 //! (`tools/windninja_oracle/`): an idealized hill (strong and light wind), a ridge with a
 //! saddle, and two real 30 m LANDFIRE DEM crops (Post Fire near Gorman, CA, and the slopes
 //! above Lake Chelan, WA). Each case runs the mass-conserving solver with domain-average
-//! initialization, grass roughness and the mesh on the DEM cells, so both solvers see the
-//! same mesh and equations. Two `*_mesh120` cases use a 120 m mesh on the 30 m DEM, the
-//! path replay takes by default (see the coarse-mesh tests below).
+//! initialization and the mesh on the DEM cells, so both solvers see the same mesh and
+//! equations. Most cases use grass and 20-ft input and output heights; others cover brush,
+//! trees with a 10 m input wind, a 10 m output, and a light wind at 62° N, so that a
+//! roughness height, the two heights or the latitude cannot be dropped or swapped
+//! unnoticed. Three `*_mesh120` cases use a 120 m mesh on the 30 m DEM, the path replay
+//! takes by default (see the coarse-mesh tests below).
 //!
-//! Tolerances. The port follows WindNinja's algorithm step by step (mesh, one-point
-//! quadrature, boundary conditions, SSOR-preconditioned CG from zero with its 0.1 relative
-//! residual stopping rule, stress smoothing, output interpolation), so differences come
-//! only from floating-point summation order, WindNinja's float32 output and the 4-decimal
-//! reference files. With a loose stopping rule, a different summation order could stop CG
-//! one iteration earlier or later, which would move the field visibly; the test would show
-//! that as a large error, not hide it. The bounds below are a few times the observed errors
-//! (printed with `cargo test --test windninja_parity -- --nocapture`), well below what
-//! matters for fire spread (a 20-ft wind error of 0.05 m/s is about 0.1 mph).
+//! Tolerances. The case files hold WindNinja's float32 input DEM and float32 output
+//! exactly, and the port follows its algorithm step by step (mesh, one-point quadrature,
+//! boundary conditions, SSOR-preconditioned CG from zero with its 0.1 relative residual
+//! stopping rule, stress smoothing, output interpolation). The observed differences,
+//! printed by `cargo test --release --test windninja_parity -- --nocapture`, are at most
+//! about 1.3e-6 m/s and 2e-5 degrees: float32 rounding of the output. The bounds are about
+//! 10 to 100 times that, to leave room for another platform's libm. With a loose stopping
+//! rule, CG stopping one iteration earlier or later would move the field by far more, and
+//! would fail here.
 
-use simfire_core::wind::{TerrainWind, WindConfig};
+use simfire_core::wind::{Roughness, TerrainWind, WindConfig};
 
 struct Case {
     name: &'static str,
@@ -28,7 +31,9 @@ struct Case {
     latitude: f64,
     speed: f64,
     from: f64,
-    height: f64,
+    roughness: Roughness,
+    input_height: f64,
+    output_height: f64,
     elevation: Vec<f32>,
     /// WindNinja's mesh spacing and output grid (mesh_nx, mesh_ny), when coarser than the
     /// DEM; `u` and `v` are then on that grid.
@@ -46,14 +51,31 @@ fn load(name: &'static str) -> Case {
     let mut lines = text.lines().filter(|l| !l.starts_with('#')).peekable();
     let mut header = std::collections::BTreeMap::new();
     while let Some((k, v)) = lines.peek().and_then(|l| l.split_once(' ')) {
-        header.insert(k.to_string(), v.parse::<f64>().unwrap());
+        header.insert(k.to_string(), v.to_string());
         lines.next();
     }
-    let nx = header["nx"] as usize;
-    let ny = header["ny"] as usize;
-    let mesh = header
-        .get("mesh_resolution")
-        .map(|&res| (res, header["mesh_nx"] as usize, header["mesh_ny"] as usize));
+    let num = |key: &str| -> f64 {
+        header
+            .get(key)
+            .unwrap_or_else(|| panic!("{name}: no {key}"))
+            .parse()
+            .unwrap()
+    };
+    let nx = num("nx") as usize;
+    let ny = num("ny") as usize;
+    let mesh = header.contains_key("mesh_resolution").then(|| {
+        (
+            num("mesh_resolution"),
+            num("mesh_nx") as usize,
+            num("mesh_ny") as usize,
+        )
+    });
+    let roughness = match header["vegetation"].as_str() {
+        "grass" => Roughness::GRASS,
+        "brush" => Roughness::BRUSH,
+        "trees" => Roughness::TREES,
+        other => panic!("{name}: vegetation {other}"),
+    };
     let mut grid = |label: &str, nx: usize, ny: usize| -> Vec<f64> {
         assert_eq!(
             lines.next(),
@@ -84,11 +106,13 @@ fn load(name: &'static str) -> Case {
         name,
         nx,
         ny,
-        cell_size: header["cell_size"],
-        latitude: header["latitude"],
-        speed: header["speed"],
-        from: header["from"],
-        height: header["height"],
+        cell_size: num("cell_size"),
+        latitude: num("latitude"),
+        speed: num("speed"),
+        from: num("from"),
+        roughness,
+        input_height: num("input_height"),
+        output_height: num("output_height"),
         elevation,
         mesh,
         u,
@@ -162,8 +186,9 @@ fn compare_on(c: &Case, elevation: &[f32], label: &str) -> Errors {
     let name = c.name;
     let config = WindConfig {
         latitude: c.latitude,
-        input_height: c.height,
-        output_height: c.height,
+        input_height: c.input_height,
+        output_height: c.output_height,
+        roughness: c.roughness,
         mesh_resolution: c.mesh.map(|(res, _, _)| res),
         ..WindConfig::default()
     };
@@ -192,8 +217,8 @@ fn compare_on(c: &Case, elevation: &[f32], label: &str) -> Errors {
         iterations: field.iterations,
     };
     println!(
-        "{:20} speed |err| median {:.4} p95 {:.4} max {:.4} m/s; direction |err| median {:.3} \
-         p95 {:.3} max {:.3} deg; {} CG iterations",
+        "{:20} speed |err| median {:.2e} p95 {:.2e} max {:.2e} m/s; direction |err| median \
+         {:.2e} p95 {:.2e} max {:.2e} deg; {} CG iterations",
         label,
         e.speed_median,
         e.speed_p95,
@@ -213,22 +238,22 @@ fn check(name: &'static str) {
 /// The parity bounds (module docs) every case on the same terrain must meet.
 fn check_errors(name: &str, e: &Errors) {
     assert!(
-        e.speed_p95 <= 0.02,
+        e.speed_p95 <= 1e-5,
         "{name}: speed p95 error {}",
         e.speed_p95
     );
     assert!(
-        e.speed_max <= 0.05,
+        e.speed_max <= 1e-4,
         "{name}: speed max error {}",
         e.speed_max
     );
     assert!(
-        e.dir_p95 <= 0.1,
+        e.dir_p95 <= 1e-4,
         "{name}: direction p95 error {}",
         e.dir_p95
     );
     assert!(
-        e.dir_max <= 0.5,
+        e.dir_max <= 1e-3,
         "{name}: direction max error {}",
         e.dir_max
     );
@@ -259,6 +284,32 @@ fn chelan_hills_terrain() {
     check("chelan_hills");
 }
 
+/// Brush: a roughness height and displacement in the profile, the domain top and the
+/// output height (every other case is grass, whose roughness height is zero).
+#[test]
+fn brush_roughness() {
+    check("ridge_brush");
+}
+
+/// Trees with a 10 m input wind and a 20-ft output: catches the two heights swapped.
+#[test]
+fn trees_with_10m_input() {
+    check("gaussian_hill_trees_10m");
+}
+
+/// A 10 m output under a 20-ft input.
+#[test]
+fn output_height_10m() {
+    check("ridge_output_10m");
+}
+
+/// A light 10 m wind at 62° N: the boundary layer (0.2 u*/f) is shallow enough that the
+/// latitude and the input height's part in u* move the field.
+#[test]
+fn light_wind_far_north() {
+    check("ridge_light_62n");
+}
+
 // Coarse mesh: replay's default `--wind-mesh 120` on 30 m cells solves on a 120 m mesh and
 // interpolates back to every cell. WindNinja coarsens the DEM by sampling it at each mesh
 // node (nearest cell, `Mesh::buildStandardMesh` with `resample_Grid_in_place(.., order0)`);
@@ -267,9 +318,11 @@ fn chelan_hills_terrain() {
 // interpolation back are held to the fine-mesh bounds on terrain both coarsen alike; the
 // effect of the block mean on real terrain is bounded separately.
 
-/// The DEM resampled as WindNinja coarsens it: each mesh block takes the elevation of the
-/// cell WindNinja samples, the one holding the block's center (rounding down), so the
-/// block mean equals WindNinja's sample.
+/// The DEM resampled as WindNinja coarsens it: each mesh block's mean is the elevation of
+/// the cell WindNinja samples, the one holding the block's center (rounding down). The
+/// DEM's highest cell keeps its height, offset by a neighbor in its block so the block
+/// mean is unchanged: WindNinja sets the domain top from the full DEM's peak, before it
+/// samples.
 fn point_sampled(c: &Case) -> Vec<f32> {
     let (res, mx, my) = c.mesh.expect("a coarse-mesh case");
     let k = (res / c.cell_size).round() as usize;
@@ -286,6 +339,22 @@ fn point_sampled(c: &Case) -> Vec<f32> {
             out[r * c.nx + col] = c.elevation[sample_row * c.nx + (col / k) * k + k / 2];
         }
     }
+    let peak = (0..out.len())
+        .max_by(|&a, &b| c.elevation[a].total_cmp(&c.elevation[b]))
+        .unwrap();
+    let (r, col) = (peak / c.nx, peak % c.nx);
+    // Another cell in the same block: the next column, or the previous one at the block's
+    // east edge.
+    let partner = if (col % k) + 1 < k {
+        peak + 1
+    } else {
+        peak - 1
+    };
+    let sample = out[peak];
+    out[peak] = c.elevation[peak];
+    out[partner] = 2.0 * sample - c.elevation[peak];
+    // Exact for the integer-meter LANDFIRE crops; the block mean is then the sample.
+    assert_eq!(out[peak] + out[partner], 2.0 * sample, "row {r} col {col}");
     out
 }
 
@@ -297,22 +366,77 @@ fn coarse_mesh_on_block_terrain() {
     check("gaussian_hill_mesh120");
 }
 
-/// Real terrain (the Post Fire crop) on the 120 m mesh. Given WindNinja's point-sampled
-/// terrain the solver meets the fine-mesh bounds (observed max 0.0014 m/s), so the whole
-/// difference on the real DEM is the coarsening. With the block mean it was speed |err|
-/// median 0.105, p95 0.375, max 0.705 m/s and direction p95 2.1, max 6.6 deg (8 m/s wind);
-/// the bounds are about 1.6 times those, to flag a change in how the terrain is coarsened
-/// or interpolated rather than to claim parity.
+/// Upper bounds on the block-mean coarsening's departure from WindNinja's point sample on
+/// one real crop: speed p95 and max (m/s), direction p95 and max (degrees).
+struct CoarseningPin {
+    speed_p95: f64,
+    speed_max: f64,
+    dir_p95: f64,
+    dir_max: f64,
+}
+
+/// A real crop on the 120 m mesh. Given WindNinja's point-sampled terrain the solver meets
+/// the parity bounds, so the whole difference on the real DEM is the coarsening. That
+/// difference depends on how rough the terrain is below the mesh scale, so its bounds are
+/// a regression pin for this crop (a change in how the terrain is coarsened or the wind
+/// interpolated back shows up as a failure), not a parity claim for other terrain.
+fn check_coarse_real(name: &'static str, pin: CoarseningPin) {
+    let c = load(name);
+    let label = format!("{name} (point-sampled)");
+    let sampled = compare_on(&c, &point_sampled(&c), &label);
+    check_errors(&label, &sampled);
+    let e = compare_on(&c, &c.elevation, &format!("{name} (block mean)"));
+    assert!(
+        e.speed_p95 <= pin.speed_p95,
+        "{name}: speed p95 {}",
+        e.speed_p95
+    );
+    assert!(
+        e.speed_max <= pin.speed_max,
+        "{name}: speed max {}",
+        e.speed_max
+    );
+    assert!(
+        e.dir_p95 <= pin.dir_p95,
+        "{name}: direction p95 {}",
+        e.dir_p95
+    );
+    assert!(
+        e.dir_max <= pin.dir_max,
+        "{name}: direction max {}",
+        e.dir_max
+    );
+}
+
+/// The Post Fire crop at 8 m/s. Block mean against WindNinja: speed |err| median 0.105, p95
+/// 0.376, max 0.707 m/s; direction p95 2.1, max 6.7 deg. Pinned about 10% above.
 #[test]
 fn coarse_mesh_on_real_terrain() {
-    let c = load("post_2024_mesh120");
-    let sampled = compare_on(&c, &point_sampled(&c), "post_2024_mesh120 (point-sampled)");
-    check_errors("post_2024_mesh120 (point-sampled)", &sampled);
-    let e = compare_on(&c, &c.elevation, "post_2024_mesh120 (block mean)");
-    assert!(e.speed_p95 <= 0.6, "speed p95 error {}", e.speed_p95);
-    assert!(e.speed_max <= 1.2, "speed max error {}", e.speed_max);
-    assert!(e.dir_p95 <= 3.5, "direction p95 error {}", e.dir_p95);
-    assert!(e.dir_max <= 10.0, "direction max error {}", e.dir_max);
+    check_coarse_real(
+        "post_2024_mesh120",
+        CoarseningPin {
+            speed_p95: 0.42,
+            speed_max: 0.78,
+            dir_p95: 2.3,
+            dir_max: 7.4,
+        },
+    );
+}
+
+/// The steeper Chelan Hills crop at 5 m/s. Block mean against WindNinja: speed |err|
+/// median 0.058, p95 0.221, max 0.497 m/s; direction p95 1.7, max 4.3 deg. Pinned about 10%
+/// above.
+#[test]
+fn coarse_mesh_on_steep_real_terrain() {
+    check_coarse_real(
+        "chelan_hills_mesh120",
+        CoarseningPin {
+            speed_p95: 0.25,
+            speed_max: 0.55,
+            dir_p95: 1.9,
+            dir_max: 4.8,
+        },
+    );
 }
 
 /// How far WindNinja's loose stopping rule (0.1) leaves the field from a converged solve.

@@ -114,7 +114,10 @@ impl CrownFire {
             ..Self::default()
         };
         let surface_ros = surface.ros_head;
-        if !surface_bed.is_burnable() || !crown_bed.is_burnable() || canopy.bulk_density <= 0.0 {
+        // No canopy, no crown fire. Fuels too wet to burn take the general path below, as
+        // in behave: the surface or crown spread is then zero, and the fire type, crown
+        // length-to-width ratio and flame length follow from that.
+        if canopy.bulk_density <= 0.0 {
             c.final_ros = surface_ros;
             c.surface_hpa = surface_bed.reaction_intensity * surface_bed.residence_time;
             c.final_intensity = surface_ros * c.surface_hpa / 60.0;

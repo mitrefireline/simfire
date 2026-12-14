@@ -1,0 +1,60 @@
+[
+  {
+    "name": "julian",
+    "label": "Julian, CA (landscape)",
+    "width": 561,
+    "height": 518,
+    "replay": false,
+    "about": "Chaparral and grass-shrub with patches of timber around Julian, San Diego County, California (SH 45%, GS 30%): the landscape of the README's quick start. Data: LANDFIRE LF2025 fuels, canopy and terrain (30 m).",
+    "files": {
+      "julian.bin.gz": 707017,
+      "julian.json.gz": 378
+    },
+    "bytes": 707395
+  },
+  {
+    "name": "post-2024",
+    "label": "Post Fire 2024, CA (replay)",
+    "width": 513,
+    "height": 600,
+    "replay": true,
+    "about": "Post Fire, CA, discovered 2024-06-15. Grass and shrub, I-5 corridor near Gorman. In SimFire's held-out fire set. Data: LANDFIRE LF2023 fuels and terrain mapped before the fire (30 m, cropped from 513 \u00d7 1113 cells), NIFC WFIGS perimeters (7), Open-Meteo hourly weather (CC BY 4.0).",
+    "files": {
+      "post-2024.bin.gz": 540259,
+      "post-2024.json.gz": 35714,
+      "post-2024.replay.bin.gz": 12053,
+      "post-2024.spinup.bin.gz": 1006197
+    },
+    "bytes": 1594223
+  },
+  {
+    "name": "thompson-2024",
+    "label": "Thompson Fire 2024, CA (replay)",
+    "width": 440,
+    "height": 388,
+    "replay": true,
+    "about": "Thompson Fire, CA, discovered 2024-07-02. Grass, oak woodland and timber understory, Sierra foothills at Oroville (Butte County); TU 33%, GR 22%, TL 17%. In SimFire's calibration (fit) fire set. Data: LANDFIRE LF2023 fuels and terrain mapped before the fire (30 m), NIFC WFIGS perimeters (8), Open-Meteo hourly weather (CC BY 4.0).",
+    "files": {
+      "thompson-2024.bin.gz": 398527,
+      "thompson-2024.json.gz": 26846,
+      "thompson-2024.replay.bin.gz": 4173,
+      "thompson-2024.spinup.bin.gz": 518418
+    },
+    "bytes": 947964
+  },
+  {
+    "name": "apple-acres-2025",
+    "label": "Apple Acres Fire 2025, WA (replay)",
+    "width": 340,
+    "height": 396,
+    "replay": true,
+    "about": "Apple Acres Fire, WA, discovered 2025-07-02. Grass among orchards and dryland farms, north-central Washington; GR 81%. In SimFire's calibration (fit) fire set. Data: LANDFIRE LF2024 fuels and terrain mapped before the fire (30 m), NIFC WFIGS perimeters (6), Open-Meteo hourly weather (CC BY 4.0).",
+    "files": {
+      "apple-acres-2025.bin.gz": 259724,
+      "apple-acres-2025.json.gz": 10551,
+      "apple-acres-2025.replay.bin.gz": 2051,
+      "apple-acres-2025.spinup.bin.gz": 519244
+    },
+    "bytes": 791570
+  }
+]

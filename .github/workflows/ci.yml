@@ -1,0 +1,75 @@
+name: ci
+
+on:
+  push:
+    branches: [main, v3]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Actions are pinned by commit SHA (the tag in the comment); Dependabot proposes updates.
+# The Rust release comes from rust-toolchain.toml, so CI and the local gate run the same one.
+
+jobs:
+  rust:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # Report every platform: one failure must not cancel (and hide) the others.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked -p simfire-core -p simfire-wasm --all-targets -- -D warnings
+      - run: cargo test --locked --release -p simfire-core -p simfire-wasm
+
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: tools/build_web.sh
+      - run: node --check web/app.js && node --check web/engine.js
+
+  python:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # Report every platform: one failure must not cancel (and hide) the others.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          python-version: ${{ matrix.python }}
+      # Everything but the train extra (PyTorch, gigabytes on Linux): the torch job runs
+      # the one test that needs it.
+      - run: uv sync --locked --extra all
+      - run: uv run --no-sync ruff check python tests tools
+      - run: uv run --no-sync ruff format --check python tests tools
+      - run: uv run --no-sync pytest -m "not network" --ignore=tests/test_ppo.py
+
+  torch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install the pinned toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked --all-extras
+      - run: uv run --no-sync pytest -m "not network" tests/test_ppo.py

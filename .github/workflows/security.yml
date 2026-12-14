@@ -1,40 +1,45 @@
-name: Security Analysis
+# Secret scanning over the whole history and known-vulnerability checks on both lockfiles.
+# Replaces v2's Bandit workflow; ruff's S rules (pyproject.toml) run Bandit's checks in ci.yml.
+# The scanners run from container images pinned by digest. gitleaks-action is not used: it
+# needs a paid license on organization accounts.
+name: security
+
 on:
+  push:
+    branches: [main, v3]
   pull_request:
-    paths:
-      - '**/*.py'
-      - poetry.lock
+  schedule:
+    - cron: "17 6 * * 1" # Mondays: new advisories against unchanged lockfiles
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  bandit:
+  secrets:
     runs-on: ubuntu-latest
-    container:
-      image: python:3.9
     steps:
-      - uses: actions/checkout@v4.1.0
-      - name: Check Python version
-        run: python --version
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # every commit, not just the tip
+      # .gitleaksignore lists reviewed false positives (a made-up test key) by fingerprint.
+      # The safe.directory setting lets the container's git read the runner-owned checkout.
+      - name: gitleaks 8.30.1
+        run: >
+          docker run --rm -v "$PWD:/repo"
+          -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*'
+          ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --redact --verbose
 
-      - name: Install Poetry
-        run: |
-          curl -sSkL https://install.python-poetry.org | python -
-          export PATH=$PATH:$HOME/.local/bin
-          poetry --version
-        env:
-          POETRY_VERSION: ${{ vars.POETRY_VERSION }}
-
-      - name: Install libgl1-mesa-dev
-        run: |
-          apt update
-          apt -y install libgl1-mesa-dev
-
-      - name: Install Dependencies
-        run: |
-          export PATH=$PATH:$HOME/.local/bin
-          poetry install --only dev
-
-      - name: Run Bandit
-        run: |
-          export PATH=$PATH:$HOME/.local/bin
-          poetry run bandit -r .
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # OSV covers the RustSec (crates.io) and PyPA (PyPI) advisory databases. It downloads
+      # the databases and matches locally: the lockfiles are not sent anywhere.
+      - name: osv-scanner 2.7.1 (Cargo.lock, uv.lock)
+        run: >
+          docker run --rm -v "$PWD:/src:ro"
+          ghcr.io/google/osv-scanner@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde
+          scan source --offline-vulnerabilities --download-offline-databases
+          -L /src/Cargo.lock -L /src/uv.lock

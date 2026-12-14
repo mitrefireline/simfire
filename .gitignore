@@ -1,21 +1,35 @@
-*.gitignore
-*.pyc
-__pycache__
-.vscode
+/target
+.venv/
+__pycache__/
+*.py[cod]
+*.so
+*.pyd
+.pytest_cache/
+.ruff_cache/
+dist/
+/out/
+/logs/
+node_modules/
+web/dist/
+.DS_Store
+
+# Browser viewer build output and exported scenarios
+web/simfire.wasm
+web/scenarios/
+# Claude Code agent worktrees (local only)
+.claude/worktrees/
+
+# The Pages site (tools/build_site.sh) and mkdocs output
+/_site/
+/site/
+
+# Local settings and secrets that must never be committed
+.claude/settings.local.json
 .env
-build
-dist
-**/*.egg-info
-docs/build
-*.png
-simulation.gif
-*.npy
-*.h5
-*.txt
-topography_tester.py
-download.py
+.env.*
+.vscode/
+.idea/
+# Scratch run outputs
+/runs/
 *.gif
-.coverage
-coverage.xml
-.mypy_cache
-.pytest_cache
+!docs/media/*.gif

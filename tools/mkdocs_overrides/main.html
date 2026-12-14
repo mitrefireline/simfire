@@ -1,0 +1,31 @@
+{#- Theme override for the docs site (mkdocs.yml custom_dir). Every page links back to the
+    live viewer, which the site serves one level above the docs (base_url is the docs root). -#}
+{% extends "base.html" %}
+
+{% block styles %}
+  {{ super() }}
+  <style>
+    /* The viewer's palette (web/style.css): charcoal panels, fire-orange accent. */
+    :root, [data-md-color-scheme="default"] {
+      --md-primary-fg-color: #1b1d20;
+      --md-primary-fg-color--light: #2c2f34;
+      --md-primary-fg-color--dark: #121315;
+      --md-primary-bg-color: #e6e3dc;
+      --md-accent-fg-color: #c25e00;
+      --md-typeset-a-color: #b35500;
+    }
+    [data-md-color-scheme="slate"] {
+      --md-hue: 220;
+      --md-default-bg-color: #121315;
+      --md-accent-fg-color: #ff8c1e;
+      --md-typeset-a-color: #ffa24d;
+    }
+    .md-banner { background: #2a1a0b; color: #e6e3dc; }
+    .md-banner a { color: #ffa24d; font-weight: 600; }
+  </style>
+{% endblock %}
+
+{% block announce %}
+  <a href="{{ base_url.rstrip('/') }}/../">Open the live viewer</a>: run SimFire in your browser, on real
+  landscapes and replays of real fires.
+{% endblock %}

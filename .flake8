@@ -1,4 +1,0 @@
-[flake8]
-max-line-length = 90
-# Ignoring E203 because it conflicts with black's autoformatting
-extend-ignore = E203

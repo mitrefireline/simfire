@@ -1,0 +1,16 @@
+[package]
+name = "simfire-py"
+description = "Python bindings for simfire-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+numpy = "0.30.0"
+pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py311"] }
+simfire-core = { path = "../simfire-core" }

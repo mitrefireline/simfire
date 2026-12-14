@@ -120,7 +120,12 @@ def _client(timeout: float = 60.0):
 def products() -> list[dict]:
     """List all LANDFIRE products available from LFPS."""
     with _client() as c:
-        r = c.get(f"{BASE_URL}/products")
+        r = c.get(f"{BASE_URL}/products", follow_redirects=False)
+        if r.is_redirect:
+            raise LandfireError(
+                f"LFPS products request was redirected ({r.status_code}) to "
+                f"{r.headers.get('location')!r}"
+            )
         r.raise_for_status()
         return r.json()["products"]
 
@@ -237,9 +242,11 @@ def _poll(client, job_id: str) -> tuple[dict, str | None]:
     import httpx
 
     try:
-        r = client.get(f"{BASE_URL}/job/status", params={"JobId": job_id})
+        r = client.get(f"{BASE_URL}/job/status", params={"JobId": job_id}, follow_redirects=False)
     except httpx.TransportError as e:
         return {}, f"{type(e).__name__}: {e}"
+    if r.is_redirect:
+        return {}, f"unexpected redirect ({r.status_code})"
     if r.status_code >= 400:
         return {}, f"HTTP {r.status_code}"
     try:
@@ -260,10 +267,16 @@ def check_output_url(url) -> None:
 
     try:
         u = httpx.URL(str(url))
-    except (httpx.InvalidURL, TypeError) as e:
+        raw_host = (u.host or "").lower()
+    except (httpx.InvalidURL, TypeError, ValueError, UnicodeError) as e:
         raise LandfireError(f"LFPS returned an unusable output URL {url!r}: {e}") from None
-    host = (u.host or "").lower().rstrip(".")
-    if u.scheme != "https" or not any(host == h or host.endswith("." + h) for h in OUTPUT_HOSTS):
+    host = raw_host[:-1] if raw_host.endswith(".") else raw_host
+    if (
+        u.scheme != "https"
+        or u.username
+        or u.password
+        or not any(host == h or host.endswith("." + h) for h in OUTPUT_HOSTS)
+    ):
         raise LandfireError(
             f"LFPS output URL {str(url)[:200]!r} is not https on {', '.join(OUTPUT_HOSTS)}; "
             "not downloading it (if LFPS has moved its downloads, add the host to OUTPUT_HOSTS)"
@@ -278,25 +291,45 @@ def _download(client, url: str, out) -> None:
     """Stream ``url`` into the binary file ``out`` (LFPS zips run to hundreds of MB, so the
     body is never held in memory), refusing more than :data:`MAX_DOWNLOAD_BYTES`. Redirects
     are followed by hand, and every hop must pass :func:`check_output_url`."""
+    import httpx
+
     for _ in range(MAX_REDIRECTS + 1):
         check_output_url(url)
-        with client.stream("GET", url, timeout=300, follow_redirects=False) as r:
-            if r.is_redirect:
-                url = str(r.url.join(r.headers.get("location", "")))
-                continue
-            r.raise_for_status()
-            declared = r.headers.get("content-length")
-            if declared and declared.isdigit() and int(declared) > MAX_DOWNLOAD_BYTES:
-                raise LandfireError(f"LFPS output is {int(declared):,} bytes, over the limit")
-            total = 0
-            for chunk in r.iter_bytes(_CHUNK):
-                total += len(chunk)
-                if total > MAX_DOWNLOAD_BYTES:
-                    raise LandfireError(f"LFPS output passed {MAX_DOWNLOAD_BYTES:,} bytes; stopped")
-                out.write(chunk)
-            out.flush()
-            out.seek(0)
-            return
+        try:
+            with client.stream("GET", url, timeout=300, follow_redirects=False) as r:
+                if r.is_redirect:
+                    loc = r.headers.get("location")
+                    if not loc:
+                        raise LandfireError(
+                            f"LFPS output download redirected ({r.status_code}) "
+                            "with no Location header"
+                        )
+                    try:
+                        url = str(r.url.join(loc))
+                    except (httpx.InvalidURL, httpx.RemoteProtocolError, ValueError) as e:
+                        raise LandfireError(
+                            f"LFPS output download redirected to an unusable URL {loc!r}: {e}"
+                        ) from None
+                    continue
+                r.raise_for_status()
+                declared = r.headers.get("content-length")
+                if declared and declared.isdigit() and int(declared) > MAX_DOWNLOAD_BYTES:
+                    raise LandfireError(f"LFPS output is {int(declared):,} bytes, over the limit")
+                total = 0
+                for chunk in r.iter_bytes(_CHUNK):
+                    total += len(chunk)
+                    if total > MAX_DOWNLOAD_BYTES:
+                        raise LandfireError(
+                            f"LFPS output passed {MAX_DOWNLOAD_BYTES:,} bytes; stopped"
+                        )
+                    out.write(chunk)
+                out.flush()
+                out.seek(0)
+                return
+        except httpx.RemoteProtocolError as e:
+            raise LandfireError(
+                f"LFPS output download received an unusable redirect or response: {e}"
+            ) from None
     raise LandfireError(f"LFPS output download redirected more than {MAX_REDIRECTS} times")
 
 
@@ -304,8 +337,14 @@ def _extract_atomic(z: zipfile.ZipFile, member: str, dest: Path) -> None:
     """Copy one zip member to ``dest`` in chunks through a temporary file and a rename."""
     fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.name}.", suffix=".part")
     try:
+        total = 0
         with os.fdopen(fd, "wb") as f, z.open(member) as src:
             while chunk := src.read(_CHUNK):
+                total += len(chunk)
+                if total > MAX_DOWNLOAD_BYTES:
+                    raise LandfireError(
+                        f"LFPS extracted GeoTIFF passed {MAX_DOWNLOAD_BYTES:,} bytes; stopped"
+                    )
                 f.write(chunk)
         os.replace(tmp, dest)
     except BaseException:

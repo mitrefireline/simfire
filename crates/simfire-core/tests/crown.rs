@@ -107,3 +107,53 @@ fn crown_flames_are_far_longer_than_surface_flames() {
     assert!(crown.flame_length()[i] > 5.0 * surface.flame_length()[i]);
     assert!(crown.fireline_intensity()[i] > 10_000.0, "kW/m");
 }
+
+#[test]
+fn wet_crown_fuel_keeps_r_sa_infinite_and_avoids_nan() {
+    use simfire_core::{Canopy, CrownFire, FuelCatalog, Fuelbed};
+    let cat = FuelCatalog::standard();
+    let m = Moisture::new(0.28, 0.29, 0.30, 1.20, 1.50);
+    let bed = Fuelbed::new(cat.get(188).unwrap(), &m);
+    let bed10 = Fuelbed::new(cat.get(10).unwrap(), &m);
+    let canopy = Canopy {
+        cover: 0.4,
+        height: 10.0,
+        base_height: 0.5,
+        bulk_density: 0.30,
+        foliar_moisture: 0.80,
+    };
+    let waf = bed.wind_adjustment_factor(canopy.cover, canopy.height / 0.3048);
+    let s = bed.spread(waf * 40.0 * 88.0, 0.0, 0.4, 0.0, true);
+    let c = CrownFire::new(
+        &bed,
+        &s,
+        &bed10,
+        waf,
+        40.0 * 88.0,
+        0.0,
+        0.4,
+        0.0,
+        &canopy,
+        true,
+    );
+    assert!(c.r_sa.is_infinite());
+    assert_eq!(c.crown_fraction_burned, 0.0);
+    assert_eq!(c.final_ros, s.ros_head);
+
+    let s0 = bed.spread(0.0, 0.0, 0.4, 0.0, false);
+    let c0 = CrownFire::new(
+        &bed,
+        &s0,
+        &bed10,
+        0.0,
+        40.0 * 88.0,
+        0.0,
+        0.4,
+        0.0,
+        &canopy,
+        false,
+    );
+    assert!(c0.r_sa.is_infinite());
+    assert_eq!(c0.crown_fraction_burned, 0.0);
+    assert!(c0.final_ros.is_finite());
+}

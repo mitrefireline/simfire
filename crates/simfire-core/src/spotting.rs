@@ -122,13 +122,16 @@ pub fn active_crown_max_spot_distance(canopy_height: f64, intensity: f64, wind_2
         if (test - con).abs() <= 1.0e-06 {
             break h * (y - 1.0) / 2.94;
         }
+        // Stop once the midpoint hits a bound (1 ULP apart): for large con, 1 ULP of y is
+        // wider than 1e-15 and shifts y ln y by more than 1e-6, so neither check above
+        // would fire.
+        if y == ylo || y == yhi || yhi - ylo < 1e-15 {
+            break h * (y - 1.0) / 2.94; // converged as far as f64 allows
+        }
         if test >= con {
             yhi = y;
         } else {
             ylo = y;
-        }
-        if yhi - ylo < 1e-15 {
-            break h * (y - 1.0) / 2.94; // converged as far as f64 allows
         }
     };
 

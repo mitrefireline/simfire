@@ -1262,6 +1262,9 @@ impl Simulation {
                 &canopy,
                 self.config.wind_limit,
             );
+            // Wet crown fuel (fuel model 10 past extinction) has crown_ros == 0. The spread
+            // engine keeps those cells as surface fire (Byram flame length) rather than
+            // emitting torching/Thomas flame lengths.
             if c.crown_ros > 0.0 {
                 cell.crown_ros = (c.crown_ros * M_PER_FT) as f32;
                 cell.crown_heading = c.crown_heading as f32;

@@ -135,10 +135,11 @@ fn active_crown_spotting_terminates_when_the_bracket_overflows() {
     use std::sync::mpsc;
     use std::time::Duration;
     let cases = [
-        (0.2, 5_000.0, 0.03), // con ≈ 3.6e4
-        (1.0, 1.0e5, 0.05),   // con ≈ 1.1e5
-        (0.5, 2.0e4, 0.1),    // con ≈ 2.4e3
-        (10.0, f64::INFINITY, 5.0),
+        (0.2, 5_000.0, 0.03),               // con ≈ 3.6e4
+        (1.0, 1.0e5, 0.05),                 // con ≈ 1.1e5
+        (0.5, 2.0e4, 0.1),                  // con ≈ 2.4e3
+        (10.0, f64::INFINITY, 5.0),         // infinite intensity -> 0
+        (0.2, 1.3985444188319543e11, 0.03), // con ≈ 1e12: 1 ULP of y > 1e-15
     ];
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {

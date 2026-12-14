@@ -177,18 +177,24 @@ impl CrownFire {
         };
 
         // O'active: 20-ft wind at which fuel model 10 reaches R'active.
-        let r10 = r_active / CROWN_ROS_FACTOR;
-        let k = crown_bed.wind_c * crown_bed.relative_packing_ratio.powf(-crown_bed.wind_e);
-        let a = (r10 / crown_bed.ros0 - 1.0) / k;
-        let o_active = if a > 0.0 {
-            a.powf(1.0 / crown_bed.wind_b) / CROWN_WAF
-        } else {
-            0.0
-        };
         // R'sa: surface spread at O'active; R'initiation: surface spread at critical intensity.
-        c.r_sa = surface_bed
-            .spread(waf * o_active, wind_heading, tan_slope, upslope, wind_limit)
-            .ros_head;
+        // When the crown fuel cannot burn (crown_ros == 0), O'active is infinite, so R'sa is
+        // infinite (and cfb = 0) even with the wind limit on or zero surface WAF.
+        c.r_sa = if c.crown_ros > 0.0 {
+            let r10 = r_active / CROWN_ROS_FACTOR;
+            let k = crown_bed.wind_c * crown_bed.relative_packing_ratio.powf(-crown_bed.wind_e);
+            let a = (r10 / crown_bed.ros0 - 1.0) / k;
+            let o_active = if a > 0.0 {
+                a.powf(1.0 / crown_bed.wind_b) / CROWN_WAF
+            } else {
+                0.0
+            };
+            surface_bed
+                .spread(waf * o_active, wind_heading, tan_slope, upslope, wind_limit)
+                .ros_head
+        } else {
+            f64::INFINITY
+        };
         c.r_initiation = 60.0 * c.critical_intensity / hpa_s;
 
         c.crown_fraction_burned = c.cfb(surface_ros);

@@ -2,7 +2,9 @@
 connection to another host (loopback and Unix sockets still work). Proxy variables are
 cleared too: a proxy on loopback would otherwise carry a request out of the machine."""
 
+import os
 import socket
+import urllib.request
 
 import pytest
 
@@ -38,8 +40,10 @@ def _no_network(request, monkeypatch):
     if request.node.get_closest_marker("network"):
         yield
         return
-    for var in PROXY_VARIABLES:
-        monkeypatch.delenv(var, raising=False)
+    for var in list(os.environ):
+        if var.lower().endswith("_proxy"):
+            monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {})
     monkeypatch.setattr(socket.socket, "connect", _guarded_connect)
     monkeypatch.setattr(socket, "getaddrinfo", _guarded_getaddrinfo)
     yield

@@ -25,7 +25,7 @@ fi
 
 # The docs. --only-group installs just the docs tools (not the Rust extension); NO_MKDOCS_2_WARNING
 # silences Material's end-of-life banner, which isn't a build warning.
-NO_MKDOCS_2_WARNING=1 uv run --only-group docs mkdocs build --strict --clean --site-dir site
+NO_MKDOCS_2_WARNING=1 uv run --locked --only-group docs mkdocs build --strict --clean --site-dir site
 
 rm -rf _site
 mkdir -p _site

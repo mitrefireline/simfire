@@ -84,15 +84,25 @@ def test_downscaled_wind_cache_is_bounded():
     for speed in (3.0, 6.0, 9.0):
         dw(speed, 270.0)
     assert len(dw._basis) == 2 and dw.solves == 6
-    dw(9.0, 90.0)  # still cached
+    dw(6.0, 90.0)  # touch older cached bin: promotes it so 9.0 is now LRU
     assert dw.solves == 6
-    dw(3.0, 90.0)  # dropped as least recently used: solved again
+    dw(3.0, 90.0)  # evicts 9.0 (LRU), keeps 6.0
     assert dw.solves == 8 and len(dw._basis) == 2
+    dw(6.0, 180.0)  # still cached
+    assert dw.solves == 8
+    dw(9.0, 180.0)  # 9.0 was evicted, so it must be solved again
+    assert dw.solves == 10
     assert all(g.dtype == np.float32 for g in dw.basis(3.0))
     with pytest.raises(ValueError):
         DownscaledWind(_hill(n=24), latitude=40.0, max_bins=0)
     with pytest.raises(ValueError):
         DownscaledWind(_hill(n=24), latitude=40.0, pad_cells=-1)
+    with pytest.raises(ValueError):
+        DownscaledWind(_hill(n=24), latitude=40.0, mesh_resolution=-1.0)
+    with pytest.raises(ValueError):
+        DownscaledWind(_hill(n=24), latitude=40.0, mesh_resolution=float("inf"))
+    with pytest.raises(ValueError):
+        dw.basis(0.0)
 
 
 def test_downscaled_wind_padding_removes_the_edge_slowdown():

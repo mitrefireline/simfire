@@ -109,10 +109,14 @@ def test_landfire_downloads_only_https_usgs_output(tmp_path, monkeypatch):
         "http://lfps.usgs.gov/x.zip",
         "https://evil.example/x.zip",
         "https://usgs.gov.evil.example/x.zip",
+        "https://usgs.gov@evil.example/x.zip",
+        "https://user:pass@lfps.usgs.gov/x.zip",
+        "https://lfps.usgs.gov../x.zip",
+        "https://xn--usgs-foo.gov/x.zip",
         "file:///etc/passwd",
     ):
         seen = _landfire_job(monkeypatch, bad)
-        with pytest.raises(landfire.LandfireError, match="not downloading"):
+        with pytest.raises(landfire.LandfireError, match="not downloading|unusable"):
             landfire.fetch(bbox, email="x", cache_dir=tmp_path)
         assert all("evil" not in str(r.url) and r.url.scheme == "https" for r in seen)
     _landfire_job(monkeypatch, "https://edcintl.cr.usgs.gov/x.zip")
@@ -127,6 +131,15 @@ def test_landfire_download_checks_every_redirect(tmp_path, monkeypatch):
     with pytest.raises(landfire.LandfireError, match="not downloading"):
         landfire.fetch((-120, 35, -119.9, 35.1), email="x", cache_dir=tmp_path)
     assert all(r.url.host == "lfps.usgs.gov" for r in seen)
+
+    for bad_redirect in (
+        httpx.Response(302),
+        httpx.Response(302, headers={"location": "http://[::1"}),
+    ):
+        seen = _landfire_job(monkeypatch, "https://lfps.usgs.gov/x.zip", download=bad_redirect)
+        with pytest.raises(landfire.LandfireError, match="Location|unusable"):
+            landfire.fetch((-120, 35, -119.9, 35.1), email="x", cache_dir=tmp_path)
+        assert len([r for r in seen if r.url.path == "/x.zip"]) == 1
 
 
 def test_landfire_submit_does_not_follow_redirects(tmp_path, monkeypatch):
@@ -143,10 +156,21 @@ def test_landfire_submit_does_not_follow_redirects(tmp_path, monkeypatch):
 def test_landfire_download_is_capped(tmp_path, monkeypatch):
     import httpx
 
+    class StreamNoLen(httpx.SyncByteStream):
+        def __init__(self, chunks):
+            self._chunks = chunks
+
+        def __iter__(self):
+            yield from self._chunks
+
     monkeypatch.setattr(landfire, "MAX_DOWNLOAD_BYTES", 1000)
     big = httpx.Response(200, content=b"x" * 5000)
     _landfire_job(monkeypatch, "https://lfps.usgs.gov/x.zip", download=big)
-    with pytest.raises(landfire.LandfireError, match="limit|stopped"):
+    with pytest.raises(landfire.LandfireError, match="over the limit"):
+        landfire.fetch((-120, 35, -119.9, 35.1), email="x", cache_dir=tmp_path)
+    streamed = httpx.Response(200, stream=StreamNoLen([b"x" * 600, b"x" * 600]))
+    _landfire_job(monkeypatch, "https://lfps.usgs.gov/x.zip", download=streamed)
+    with pytest.raises(landfire.LandfireError, match="stopped"):
         landfire.fetch((-120, 35, -119.9, 35.1), email="x", cache_dir=tmp_path)
     assert not list(tmp_path.rglob("*.tif"))
 

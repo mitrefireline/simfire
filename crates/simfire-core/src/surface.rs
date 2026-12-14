@@ -292,8 +292,10 @@ impl Fuelbed {
         if self.ros0 <= 0.0 {
             return Spread::default();
         }
-        let phi_w = if midflame_wind < 1e-7 {
+        let phi_w = if midflame_wind.is_nan() || midflame_wind < 1e-7 {
             0.0
+        } else if !midflame_wind.is_finite() {
+            f64::INFINITY
         } else {
             midflame_wind.powf(self.wind_b)
                 * self.wind_c

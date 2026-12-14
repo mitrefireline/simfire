@@ -74,8 +74,9 @@ fn matches_behave_reference() {
             let dh = (s.heading.to_degrees() - heading).rem_euclid(360.0);
             let dh = dh.min(360.0 - dh);
             // behave snaps a head-fire azimuth within 0.5 deg of 0 to exactly 0, so a 0 in
-            // the reference allows that much. Elsewhere the reference prints 4 decimals.
-            if heading == 0.0 {
+            // the reference for a cross-slope wind allows that much. Analytical zeros
+            // (calm or aligned with upslope/downslope) and all other cases must match to 1e-3.
+            if heading == 0.0 && wind > 0.0 && dir != 0.0 && dir != 180.0 {
                 ok &= dh < 0.5 + 1e-9;
             } else {
                 max_heading_err = max_heading_err.max(dh);

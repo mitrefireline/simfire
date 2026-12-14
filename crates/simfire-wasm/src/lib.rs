@@ -46,7 +46,9 @@ pub extern "C" fn alloc(len: usize) -> *mut u8 {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn dealloc(ptr: *mut u8, len: usize) {
-    unsafe { drop(Vec::from_raw_parts(ptr.cast::<u64>(), 0, words(len))) };
+    if !ptr.is_null() {
+        unsafe { drop(Vec::from_raw_parts(ptr.cast::<u64>(), 0, words(len))) };
+    }
 }
 
 /// The object behind a handle argument, or `return $null` (or plain `return`) from the
@@ -135,6 +137,9 @@ pub unsafe extern "C" fn landscape_new(
     let Some(n) = (width as usize).checked_mul(height as usize) else {
         return std::ptr::null_mut();
     };
+    if n > isize::MAX as usize / std::mem::size_of::<f32>() {
+        return std::ptr::null_mut();
+    }
     let layer = |p: *const f32| unsafe {
         let s = slice(p, n);
         if s.is_empty() {
@@ -193,6 +198,9 @@ pub unsafe extern "C" fn landscape_elevation(land: *const Land) -> *const f32 {
 /// the length written.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn fuel_label(number: u32, out: *mut u8, cap: usize) -> usize {
+    if out.is_null() {
+        return 0;
+    }
     let label = match u8::try_from(number)
         .ok()
         .and_then(|n| FuelCatalog::standard().get(n).copied())
@@ -954,6 +962,8 @@ mod tests {
             let mut info = [0.0; 11];
             sim_cell_info(null(), 0, 0, info.as_mut_ptr());
             sim_cell_info(sim, 0, 0, null_mut());
+            dealloc(null_mut(), 0);
+            assert_eq!(fuel_label(1, null_mut(), 16), 0);
             sim_free(sim);
             landscape_free(land);
         }

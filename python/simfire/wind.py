@@ -109,7 +109,10 @@ class DownscaledWind:
             raise ValueError(f"max_bins must be a whole number >= 1, got {max_bins}")
         cell = landscape.cell_size
         if mesh_resolution is not None:
-            mesh_resolution = max(float(mesh_resolution), cell)
+            mesh_resolution = float(mesh_resolution)
+            if not (math.isfinite(mesh_resolution) and mesh_resolution > 0):
+                raise ValueError(f"mesh_resolution must be positive, got {mesh_resolution}")
+            mesh_resolution = max(mesh_resolution, cell)
         mesh = cell if mesh_resolution is None else mesh_resolution
         # Whole cells covering pad_cells mesh cells; when the mesh is a whole number of cells,
         # the landscape's cells keep the same mesh blocks as without padding.
@@ -149,6 +152,8 @@ class DownscaledWind:
     def basis(self, speed: float):
         """(uE, vE, uN, vN): the 20-ft (u, v) per m/s of eastward and of northward input wind,
         solved at the center of ``speed``'s bin."""
+        if not (math.isfinite(speed) and speed > 0):
+            raise ValueError(f"speed must be finite and positive, got {speed}")
         key, center = self._bin(speed)
         if key in self._basis:
             self._basis.move_to_end(key)

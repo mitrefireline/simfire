@@ -409,7 +409,7 @@ fn check_coarse_real(name: &'static str, pin: CoarseningPin) {
 }
 
 /// The Post Fire crop at 8 m/s. Block mean against WindNinja: speed |err| median 0.105, p95
-/// 0.376, max 0.707 m/s; direction p95 2.1, max 6.7 deg. Pinned about 10% above.
+/// 0.375, max 0.707 m/s; direction p95 2.1, max 6.7 deg. Pinned about 10% above.
 #[test]
 fn coarse_mesh_on_real_terrain() {
     check_coarse_real(

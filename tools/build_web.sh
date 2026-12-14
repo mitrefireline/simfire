@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 command -v cargo >/dev/null 2>&1 || PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"
-cargo build --release -p simfire-wasm --target wasm32-unknown-unknown
+cargo build --locked --release -p simfire-wasm --target wasm32-unknown-unknown
 cp target/wasm32-unknown-unknown/release/simfire_wasm.wasm web/simfire.wasm
 if command -v wasm-opt >/dev/null 2>&1; then
     wasm-opt -O3 web/simfire.wasm -o web/simfire.wasm
